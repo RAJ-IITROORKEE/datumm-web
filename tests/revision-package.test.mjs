@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import ts from 'typescript';
+import * as jsx from 'react/jsx-runtime';
+import * as revisionPackage from '../src/lib/revision-package.mjs';
 import {
   changeLog, graphsByVersion, isAccepted, packageAssumptions, packageRequest, parsePackage, savedOn, summariseChecks,
 } from '../src/lib/revision-package.mjs';
@@ -21,6 +26,12 @@ const graph = {
 const noChanges = { changes: { rooms: [], walls: [], openings: [] } };
 
 test('packageRequest needs a well formed plan and version, and ignores a bad task id', () => {
+  const fingerprint = 'a'.repeat(64);
+  assert.deepEqual(packageRequest({ task: 't-1', project: 'project-1', plan: 'p-1', version: '3', fingerprint }),
+    { planId: 'p-1', version: 3, taskId: 't-1', projectId: 'project-1', fingerprint });
+  assert.equal(packageRequest({ task: 't-1', project: ['project-1'], plan: 'p-1', version: '3' }), null);
+  assert.equal(packageRequest({ project: 'project-1', plan: 'p-1', version: '3' }), null);
+  assert.equal(packageRequest({ task: 't-1', plan: 'p-1', version: '3', fingerprint: null }), null);
   assert.deepEqual(packageRequest({ task: 't-1', plan: 'p-1', version: '3' }),
     { planId: 'p-1', version: 3, taskId: 't-1' });
   assert.deepEqual(packageRequest({ plan: 'p-1', version: '3', task: '../x' }),
@@ -35,6 +46,9 @@ test('parsePackage accepts a lineage that ends at the requested version', () => 
   const parsed = parsePackage(pkg([entry(1), entry(2, { edit: noChanges })]));
   assert.deepEqual(parsed.versions.map((row) => row.version), [1, 2]);
   assert.equal(parsed.versions[0].findings.status, 'pass');
+  assert.equal(parsed.deliveryAvailable, undefined);
+  assert.equal(parsePackage(pkg([entry(1)], { deliveryAvailable: true })).deliveryAvailable, true);
+  assert.equal(parsePackage(pkg([entry(1)], { deliveryAvailable: 'true' })).deliveryAvailable, undefined);
 });
 
 test('parsePackage rejects unknown or broken shapes', () => {
@@ -143,4 +157,53 @@ test('changeLog uses the stored edit wording when the server saved one', () => {
     entry(3, { parentVersion: 2, edit: { changes, summary: 'x'.repeat(301) } })]));
   assert.deepEqual(changeLog(parsed).map((row) => row.text), ['Version 1: first generated',
     'Version 2: Widen the door between Bedroom 2 and Circulation to 1000 mm', 'Version 3: 1 opening changed']);
+});
+
+
+test('the printable package bounds CAD download to the exact scoped revision', async () => {
+  const page=readFileSync(new URL('../src/components/review/revision-package-page.tsx',import.meta.url),'utf8');
+  const original='a'.repeat(64), fingerprint='b'.repeat(64), taskId='task-a', projectId='project-a';
+  const first=entry(1,{fingerprint:original}), last=entry(2,{fingerprint});
+  let deliveryAvailable=true, returnedLast=fingerprint;
+  const received=[];
+  const exports={};
+  runInNewContext(ts.transpileModule(page+'\nexport {load};',{compilerOptions:{
+    module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,
+  }}).outputText,{
+    exports,URLSearchParams,
+    require(name){
+      if(name==='react/jsx-runtime')return jsx;
+      return name==='@/lib/revision-package.mjs'?revisionPackage:{};
+    },
+    fetch(path){
+      received.push(path);
+      const version=path.includes('/versions/1')?1:2;
+      return Response.json(path.includes('/package?')?pkg([first,last],{deliveryAvailable})
+        :path.endsWith('/tasks/task-a')?{id:taskId,projectId}
+        :{planId:'plan-1',version,fingerprint:version===1?original:returnedLast,svg:'<svg/>',graph:{rooms:[]}});
+    },
+  });
+  const request={planId:'plan-1',version:2,taskId,projectId,fingerprint};
+  const signal=new AbortController().signal;
+  const base='/api/service/variable/plans/plan-1/versions';
+  const scope='?taskId=task-a&projectId=project-a';
+  const ready=await exports.load(request,signal);
+  assert.equal(ready.status,'ready');
+  assert.equal(ready.view.cadHref,`${base}/2/delivery${scope}&fingerprint=${fingerprint}`);
+  assert.equal(ready.view.dataHref,`${base}/2/package${scope}`);
+  assert.deepEqual(received,[
+    `${base}/2/package${scope}`,`${base}/1${scope}`,`${base}/2${scope}`,'/api/service/tasks/task-a',
+  ]);
+
+  received.length=0;
+  assert.equal((await exports.load({...request,fingerprint:original},signal)).status,'error');
+  assert.equal(received.length,1);
+
+  returnedLast=original;
+  assert.equal((await exports.load(request,signal)).status,'error');
+  returnedLast=fingerprint;
+  deliveryAvailable=false;
+  const printable=await exports.load(request,signal);
+  assert.equal(printable.status,'ready');
+  assert.equal(printable.view.cadHref,undefined);
 });

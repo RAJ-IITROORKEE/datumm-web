@@ -1,5 +1,4 @@
 'use client';
-import { alternativeChecks } from '@/lib/plan-checks.mjs';
 import { drawingTitle } from '@/lib/drawing-presentation.mjs';
 import type { WorkAreaActions } from '@/lib/work-area-contract';
 import { DeletionClosureReview } from '../review/change-summary';
@@ -31,7 +30,7 @@ export function ReviewDecision({w, locked, actions}: {w: WorkspaceState; locked:
       reviewLocked={locked} />}
     {design && <PlanReviewCard
       key={[run.id, run.currentPlanRef?.planId, run.currentPlanRef?.version, run.currentPlanRef?.fingerprint].join(':')}
-      alternatives={design.candidates.length} alternativeChecks={alternativeChecks(design.candidates, design.recommended)}
+      alternatives={new Set(design.candidates.map(candidate => candidate.planId)).size}
       planVersion={run.currentPlanRef?.version ?? designVersion?.version ?? design.candidates[0]?.version}
       planTitle={drawingTitle(run.currentPlanRef ?? designVersion, design.candidates)}
       revisionBlockedReason={w.planRevisionBlockedReason} selectionUncertain={w.selectionUncertain}

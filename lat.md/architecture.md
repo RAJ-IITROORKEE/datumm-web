@@ -114,9 +114,17 @@ The Checks tab ends with a separate **Design review** section for the layout cri
 
 A printable page at `/revision-package?task=…&plan=…&version=…` collects what an architect sends with a reissue. The Review screen links to it with `target="_blank" rel="noopener"`.
 
+A scoped package link also pins the project and drawing fingerprint. Eligible saved revisions offer a ZIP containing their measured SVG, millimetre DXF and room schedule. The proxy forwards authenticated downloads only for the requested task and revision. Historical revisions retain their own packages.
+
 The page is a client page behind the normal Clerk sign-in (`src/components/review/revision-package-page.tsx`). It reads `variable/plans/{id}/versions/{n}/package` through the service proxy, then the first and last versions for their drawings and room names. The task read (`tasks/{id}`) is optional and only supplies the title and whether this version is the accepted one; without it the page leaves the acceptance line out. `parsePackage` in `src/lib/revision-package.mjs` validates the `datumm.revision-package.v1` payload as untrusted data and rejects unknown shapes, and `changeLog` in `src/lib/revision-package.mjs` writes one plain line per version from the recorded edit, then the stored diff, and otherwise says the changes were not recorded. Print CSS hides the controls and forces a white page. The `/dev/ux` "Revision package fixture" shows the page with synthetic data.
 
 ### Plan edits
+
+A shared-wall drag and a selected-wall chat request capture the displayed revision and object. The designer can compare the measured change, apply it once, and reopen either drawing and its area schedule from the saved chat.
+
+The Review pane can inspect an alternative and its saved findings before making it the working concept. Candidate selection and approval bind the plan ID, version and fingerprint. Findings highlight their own drawing geometry.
+
+On the current Working 2D drawing, Select allows dragging a straight shared wall in 100 mm steps. The canvas shows the offset locally, then submits one request to the wall-change preview on release. Escape cancels. Exact distances can be entered through Plan chat after selecting a wall in Geometry properties.
 
 The Details tab of the Design side panel offers targeted edits of the selected room, wall or opening, only when the `planEditing` capability is on and the drawing is the task's current saved version.
 

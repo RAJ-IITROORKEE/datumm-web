@@ -2,6 +2,9 @@
 .sheet{display:flex;flex-direction:column;gap:28px;max-width:960px;margin:0 auto;padding:32px 28px 56px}
 .sheet{overflow-wrap:anywhere}
 .controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.controls button[aria-disabled=true]{opacity:.65;cursor:progress}
+.downloadStatus{flex-basis:100%;margin:0}
+.downloadStatus[role=alert]{color:var(--trace-error)}
 .sheet h1{margin:0;font:500 24px/32px var(--font-sans);color:var(--ink)}
 .sheet h2{margin:0 0 10px;font:500 14px/20px var(--font-sans);color:var(--ink)}
 .sub{margin:4px 0 0;color:var(--text)}

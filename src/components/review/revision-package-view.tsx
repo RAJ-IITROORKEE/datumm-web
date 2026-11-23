@@ -23,6 +23,7 @@ export type RevisionPackageViewProps={
   /** The run's design assumptions and this version's own, as Review shows them. */
   assumptions:string[];
   dataHref:string;
+  cadDownload?:{pending:boolean;error:string;start:()=>void};
   onPrint:()=>void;
 };
 
@@ -51,7 +52,7 @@ function Check({heading,summary}:{heading:string;summary:ChecksSummary|null}){
 }
 
 export function RevisionPackageView(
-  {title,pkg,first,last,log,accepted,assumptions,dataHref,onPrint}:RevisionPackageViewProps,
+  {title,pkg,first,last,log,accepted,assumptions,dataHref,cadDownload,onPrint}:RevisionPackageViewProps,
 ){
   const rows=pkg.versions,current=rows[rows.length-1],original=rows[0],single=rows.length===1;
   const saved=savedOn(current.createdAt);
@@ -62,6 +63,10 @@ export function RevisionPackageView(
         <a href={dataHref} download={`revision-package-v${pkg.version}.json`}>
           <Download aria-hidden/>Download data (JSON)</a>
       </Button>
+      {cadDownload&&<Button type="button" variant="secondary" aria-disabled={cadDownload.pending}
+        onClick={cadDownload.start}><Download aria-hidden/>Download CAD package (ZIP)</Button>}
+      {cadDownload?.pending&&<p className={styles.downloadStatus} role="status">Preparing the CAD package…</p>}
+      {cadDownload?.error&&<p className={styles.downloadStatus} role="alert">{cadDownload.error}</p>}
     </div>
     <header><h1>Revision package</h1>
       <p className={styles.sub}>{title} · Version {pkg.version}{saved?` · Saved ${saved}`:''}</p>

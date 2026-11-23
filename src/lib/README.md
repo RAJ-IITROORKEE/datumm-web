@@ -24,3 +24,5 @@ Pure logic and adapters. Most modules are `.mjs` with a matching `.d.mts` type f
 - Identity is never inferred: task, turn, execution, plan version and fingerprint are carried and compared exactly.
 - Mark contract tests with `// @lat:` and keep `lat.md/` links valid when renaming or deleting a module.
 - Comments explain why. Name functions for the rule they enforce.
+
+`wall-change.mjs` recognizes selected-wall requests and verifies a preview or saved result against the submitted drawing and selection. Its TypeScript declarations are in `wall-change.d.mts`.

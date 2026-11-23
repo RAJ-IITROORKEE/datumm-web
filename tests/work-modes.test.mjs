@@ -26,6 +26,13 @@ test('the review key changes with the plan version and with a new exact proposal
   assert.equal(reviewVersionOf(), 'p0');
   assert.notEqual(reviewVersionOf({ planVersion: 3, proposalHash: 'h1' }), reviewVersionOf({ planVersion: 3, proposalHash: 'h2' }));
   assert.notEqual(reviewVersionOf({ planVersion: 3 }), reviewVersionOf({ planVersion: 3, proposalHash: 'h1' }));
+  const first = { planId: 'first', planVersion: 1, fingerprint: 'a' };
+  resetReviewOpened();
+  markReviewOpened('task-a', reviewVersionOf(first));
+  assert.equal(reviewOpened('task-a', reviewVersionOf(first)), true);
+  for (const change of [{ planId: 'second' }, { planVersion: 2 }, { fingerprint: 'other' }]) {
+    assert.equal(reviewOpened('task-a', reviewVersionOf({ ...first, ...change })), false);
+  }
 });
 
 test('review gate: locked until opened, per task and version, and never for a missing task', () => {

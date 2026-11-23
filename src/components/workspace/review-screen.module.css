@@ -15,3 +15,16 @@
 .error{margin:0 0 10px;color:var(--trace-error)}
 .list{margin:0;padding-left:18px}
 @media(pointer:coarse){.screen button{min-height:44px}}
+.candidates{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+.candidate{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:8px 10px;border:1px solid var(--border);border-radius:8px}
+.candidate > span,.reference{color:var(--muted-foreground)}
+.reference{margin-top:8px}
+.reference summary{width:fit-content;cursor:pointer}
+.reference summary:focus-visible{outline:2px solid var(--ui-as-focus);outline-offset:2px}
+.reference dl{margin:4px 0 0;overflow-wrap:anywhere}
+.reference dd{margin:0}
+.selection,.candidates + .note{margin-top:10px}
+.selection button[aria-disabled=true]{opacity:.65;cursor:default}
+.plan{margin-bottom:12px;border:1px solid var(--separator);border-radius:8px;background:#fff}
+.plan:focus{outline:2px solid var(--ui-as-focus);outline-offset:2px}
+.plan svg{display:block;width:100%;max-height:min(460px,55dvh)}

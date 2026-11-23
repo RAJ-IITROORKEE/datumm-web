@@ -1,6 +1,6 @@
 'use client';
 import {useRef,useState} from 'react';
-import {acceptAgainNote,editBody,editPath,parseEditResult,refusalMessage,successMessage,type PlanEdit} from '@/lib/plan-edits.mjs';
+import {savedDrawingPath,acceptAgainNote,editBody,editPath,parseEditResult,refusalMessage,successMessage,type PlanEdit} from '@/lib/plan-edits.mjs';
 import {appliedMessage,partialMessage,parseRedlines,redlineBody,redlinePath} from '@/lib/redlines.mjs';
 import type {DrawingVersion} from '../plan-canvas';
 import type {Run} from './use-workspace-state';
@@ -52,7 +52,7 @@ export function usePlanEdit(ctx:Context){
           }catch(failure){stop=failure;break;}
         }
         if(!result)throw stop;
-        const next=await ctx.api<DrawingVersion>(`variable/plans/${encodeURIComponent(result.planId)}/versions/${result.version}`);
+        const next=await ctx.api<DrawingVersion>(savedDrawingPath(result,taskId,ctx.run?.projectId));
         if(!same(next,result))throw new Error('The saved version does not match the edit.');
         const review=await ctx.api<{selectionRevision:number}>(`variable/briefs/${briefId}/alternatives`);
         await ctx.api(`variable/briefs/${briefId}/selection`,'POST',{planId:next.planId,version:next.version,fingerprint:next.fingerprint,expectedSelectionRevision:review.selectionRevision});
@@ -93,7 +93,7 @@ export function usePlanEdit(ctx:Context){
     if(lock.current||!base||!Number.isSafeInteger(version)||version<1)return;
     lock.current=true;patch(token,{busy:true,notice:null});
     try{
-      const next=await ctx.api<DrawingVersion>(`variable/plans/${encodeURIComponent(base.planId)}/versions/${version}`);
+      const next=await ctx.api<DrawingVersion>(savedDrawingPath({planId:base.planId,version},ctx.runId,ctx.run?.projectId));
       if(next.planId!==base.planId||next.version!==version)throw new Error('Version mismatch.');
       if(ctx.scopeCurrent(token)){ctx.setDesignVersion(next,token);ctx.clearComparison();ctx.clearSelection();}
     }catch{patch(token,{notice:{tone:'error',text:`Version ${version} could not be opened. The plan on screen is unchanged.`}});}

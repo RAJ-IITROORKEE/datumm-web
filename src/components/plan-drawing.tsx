@@ -94,6 +94,30 @@ export function PlanDrawing({graph,mode,surface='sheet',picked,compact=false,cla
  </svg>;
 }
 
+/** Draw finding references in the same model coordinates as the floor plan. */
+export function PlanHighlights({graph,keys}:{graph:PlanGraph;keys:string[]}){
+ const depth=graph.site.depthMm,walls=graph.walls??[];
+ const emphasized=new Set(keys);
+ return <g aria-hidden="true">
+  {graph.rooms.filter(room=>emphasized.has(room.key)).map(room=>
+   <polygon key={room.key} data-highlight-key={room.key}
+    points={roomPoints(room).map(([x,y])=>`${x},${depth-y}`).join(' ')}
+    fill="color-mix(in srgb, var(--pd-accent, #0070d6) 20%, transparent)"
+    stroke="var(--pd-accent, #0070d6)" strokeWidth={70}/>)}
+  {walls.filter(wall=>emphasized.has(wall.key)).map(wall=>
+   <path key={wall.key} data-highlight-key={wall.key} d={wallPath(wall,depth)}
+    fill="none" stroke="var(--pd-accent, #0070d6)" strokeWidth={100}/>)}
+  {(graph.openings??[]).filter(opening=>emphasized.has(opening.key)).map(opening=>{
+   const host=walls.find(wall=>wall.key===opening.wallKey);
+   return host&&<path key={opening.key} data-highlight-key={opening.key}
+    d={wallPath(host,depth,opening.offsetMm,opening.offsetMm+opening.widthMm)}
+    fill="none" stroke="var(--pd-accent, #0070d6)" strokeWidth={140}/>;
+  })}
+  {emphasized.has('site')&&<rect x={0} y={0} width={graph.site.widthMm} height={depth}
+   fill="none" stroke="var(--pd-accent, #0070d6)" strokeWidth={100}/>}
+ </g>;
+}
+
 /** Download the sheet as PNG or one-page PDF, always black on white paper. */
 export async function exportPlanSheet(svg:SVGSVGElement,format:'png'|'pdf',name:string,isCurrent:()=>boolean=()=>true){
  const copy=svg.cloneNode(true) as SVGSVGElement,[, ,vw,vh]=(svg.getAttribute('viewBox')??'0 0 1 1').split(' ').map(Number),k=2400/Math.max(vw,vh),width=Math.round(vw*k),height=Math.round(vh*k);

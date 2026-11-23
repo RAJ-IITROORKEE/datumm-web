@@ -6,6 +6,8 @@ import * as React from 'react';
 import * as jsx from 'react/jsx-runtime';
 import ts from 'typescript';
 import * as layout from '../src/lib/workspace-layout.mjs';
+import * as planEdits from '../src/lib/plan-edits.mjs';
+import * as wallChange from '../src/lib/wall-change.mjs';
 import * as geometry from '../src/lib/plan-geometry.mjs';
 import * as settingsNavigation from '../src/lib/settings-navigation.mjs';
 import * as chatSeen from '../src/lib/chat-seen.mjs';
@@ -97,7 +99,7 @@ function selectionHarness(){
  const text=source('src/components/workspace/use-workspace-state.ts'),ast=ts.createSourceFile('hook.ts',text,ts.ScriptTarget.Latest,true);let initializer;
  const visit=node=>{if(ts.isVariableDeclaration(node)&&node.name.getText(ast)==='selectAlternative')initializer=node.initializer.getText(ast);ts.forEachChild(node,visit);};visit(ast);assert.ok(initializer);
  const pending=[],calls=[],record={scope:scope('a'),generation:1,run:{id:'a',data:{agent_design:{briefId:'brief-a',candidates:[{planId:'plan-a',version:1,fingerprint:'fp-a'}]}}}};
- const context={exports:{},runId:'a',run:record.run,currentRun:{current:record.run},workspaceGuard:{current:{key:record.scope.key,generation:1}},actionScope:{key:record.scope.key,generation:1},scopeCurrent:token=>token.key===context.workspaceGuard.current.key&&token.generation===context.workspaceGuard.current.generation,withSelectionMutation:async operation=>operation(),reviewEpoch:{current:0},selectionLocks:{current:new Map()},selectionBlocked:()=>false,selectionStorage:()=>null,selectionWebLocks:()=>null,workspaceAccountKey:'account-a',claimSelectionMarker:async()=>true,releaseSelectionMarker:async()=>true,selectionKey:'a',setUncertainSelections(){},setSelectionIssue(){},drawingIdentity:value=>value?JSON.stringify([value.planId,value.version,value.fingerprint]):'',setActionBusy:value=>calls.push(['busy',value]),setDrawingError:value=>calls.push(['error',value]),setDesignVersion:value=>calls.push(['drawing',value]),setDrawingStyle(){},setCompareVersion(){},setRun:value=>calls.push(['run',value]),api:(path,method,body)=>{calls.push([path,method,body]);return new Promise(resolve=>pending.push(resolve));}};
+ const context={exports:{},savedDrawingPath:planEdits.savedDrawingPath,runId:'a',run:record.run,currentRun:{current:record.run},workspaceGuard:{current:{key:record.scope.key,generation:1}},actionScope:{key:record.scope.key,generation:1},scopeCurrent:token=>token.key===context.workspaceGuard.current.key&&token.generation===context.workspaceGuard.current.generation,withSelectionMutation:async operation=>operation(),reviewEpoch:{current:0},selectionLocks:{current:new Map()},selectionBlocked:()=>false,selectionStorage:()=>null,selectionWebLocks:()=>null,workspaceAccountKey:'account-a',claimSelectionMarker:async()=>true,releaseSelectionMarker:async()=>true,selectionKey:'a',setUncertainSelections(){},setSelectionIssue(){},drawingIdentity:value=>value?JSON.stringify([value.planId,value.version,value.fingerprint]):'',setActionBusy:value=>calls.push(['busy',value]),setDrawingError:value=>calls.push(['error',value]),setDesignVersion:value=>calls.push(['drawing',value]),setInspectedDesignFingerprint:value=>calls.push(['inspected',value]),setSelectedDesignElement:value=>calls.push(['selected',value]),setDesignHighlights:value=>calls.push(['highlights',value.length]),setDrawingStyle(){},setCompareVersion(){},setRun:value=>calls.push(['run',value]),api:(path,method,body)=>{calls.push([path,method,body]);return new Promise(resolve=>pending.push(resolve));}};
  context.designVersion=null;context.currentDrawing={current:null};
  runInNewContext(compile('exports.select='+initializer).outputText,context);
  const selection={scope:record.scope,taskId:'a',briefId:'brief-a',plan:record.run.data.agent_design.candidates[0]};
@@ -107,6 +109,7 @@ const tick=async()=>{await new Promise(setImmediate);};
 test('explicit alternative selection preserves the exact tuple and revision; wrong geometry never POSTs',async()=>{
  const h=selectionHarness(),done=h.select(h.selection);h.pending.shift()({planId:'plan-a',version:1,fingerprint:'fp-a'});await tick();h.pending.shift()({selectionRevision:8});await tick();
  const write=h.calls.find(row=>row[1]==='POST');assert.deepEqual({...write[2]},{planId:'plan-a',version:1,fingerprint:'fp-a',expectedSelectionRevision:8});h.pending.shift()({selected:h.selection.plan});await tick();h.pending.shift()({id:'a',currentPlanRef:h.selection.plan,data:{agent_design:{briefId:'brief-a',candidates:[h.selection.plan]}}});await done;assert.equal(h.calls.filter(row=>row[0]==='drawing').length,1);
+ assert.deepEqual(h.calls.filter(([kind])=>['inspected','selected','highlights'].includes(kind)),[['inspected',''],['selected',''],['highlights',0]]);
  const bad=selectionHarness(),failed=bad.select(bad.selection);bad.pending.shift()({planId:'foreign-plan',version:1,fingerprint:'fp-a'});await failed;assert.equal(bad.calls.some(row=>row[1]==='POST'),false);
 });
 test('A to B to A, changed brief and removed candidates at either GET boundary prevent alternative mutation',async()=>{
@@ -123,7 +126,7 @@ test('A to B to A, changed brief and removed candidates at either GET boundary p
 function fakeLocks(){const tails=new Map();return {request(name,options,callback){assert.equal(options.mode,'exclusive');let result;try{result=tails.has(name)?tails.get(name).then(callback):Promise.resolve(callback());}catch(error){result=Promise.reject(error);}const tail=result.then(()=>{},()=>{});tails.set(name,tail);void tail.then(()=>{if(tails.get(name)===tail)tails.delete(name);});return result;}};}
 const queueEnv={current:null};
 function workspaceHarness(sharedStorage,sharedLocks,clock){
- const effects=[],requests=[],chat={messages:[],status:'ready',options:null,sent:[]};
+ const effects=[],requests=[],wallPreviews=[],chat={messages:[],status:'ready',options:null,sent:[]};
  const chatStart={};runInNewContext(compile(source('src/lib/chat-start.ts')).outputText,{exports:chatStart,Response,Error});
  const projection={};runInNewContext(compile(source('src/lib/task-projection.ts')).outputText,{exports:projection,require:()=>chatStart});
  const workflow={};runInNewContext(compile(source('src/lib/workflow-state.ts')).outputText,{exports:workflow});
@@ -139,6 +142,9 @@ function workspaceHarness(sharedStorage,sharedLocks,clock){
   '@/lib/model-retry.mjs':{alternateModel,retryableFailure},
   '@/lib/prompt-queue.mjs':{queueAllowed},
   './use-prompt-queue':{usePromptQueue:env=>{queueEnv.current=env;return {active:false,items:[]};}},
+  '@/lib/plan-edits.mjs':planEdits,
+  './use-wall-change':{useWallChange:()=>({draft:null,preview:request=>wallPreviews.push(request)})},
+  '@/lib/wall-change.mjs':wallChange,
   './use-plan-edit':{usePlanEdit:()=>({busy:false,notice:null,apply:async()=>{},open:async()=>{},dismiss(){}})},
   '@/lib/agui/frontend-context.mjs':{buildFrontendContext},
   '@/lib/task-command':{replaceTerminalCommand:(type,state)=>state==='applied'||state==='rejected'||(state==='interrupted'&&['compare_result','inspect_result'].includes(type))},
@@ -161,7 +167,7 @@ function workspaceHarness(sharedStorage,sharedLocks,clock){
  const listeners=new Map(),window={location:{href:'https://datumm.test/'},history:{replaceState(){}},matchMedia:()=>({matches:false}),desktop:null,localStorage:storage,navigator:{locks:sharedLocks??fakeLocks()},addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)};
  let uuid=0;
   const h=harness('src/components/workspace/use-workspace-state.ts',modules,{window,URL,URLSearchParams,Error,AbortController,ReadableStream,Date:clock?.Date??Date,crypto:{randomUUID:()=> `submission-${++uuid}`},fetch:(path,init)=>new Promise((resolve,reject)=>requests.push({path,init,reject,resolve:value=>resolve({ok:true,text:async()=>JSON.stringify(value)})}))});
- return {...h,window,storage,listeners,effects,requests,chat,render:accountKey=>h.render('useWorkspaceState',{authConfigured:true,accountKey:accountKey??'account-a'})};
+ return {...h,window,storage,listeners,effects,requests,wallPreviews,chat,render:accountKey=>h.render('useWorkspaceState',{authConfigured:true,accountKey:accountKey??'account-a'})};
 }
 const task=(id,more={})=>({id,title:id,status:'completed',mode:'ask',model:'model',events:[],data:{},...more});
 
@@ -703,10 +709,10 @@ test('comparison keeps its successful pair and geometry when a later explicit co
  const h=workspaceHarness();let {w,saved}=await workspaceDrawing(h);const other={planId:'alt',version:1,fingerprint:'alt-fp'};
  w.setRun({...saved,taskVersion:2,data:{...saved.data,agent_design:{...saved.data.agent_design,candidates:[...saved.data.agent_design.candidates,other]}}});w=h.render();
  const first=w.compareDrawing('previous');assert.equal(h.render().comparisonLoading,true);
- h.requests.findLast(row=>row.path.endsWith('/plan-a/versions/1')).resolve({planId:'plan-a',version:1,fingerprint:'prior',graph:{rooms:[]}});await new Promise(setImmediate);
+ h.requests.findLast(row=>row.path.endsWith('/plan-a/versions/1?taskId=a')).resolve({planId:'plan-a',version:1,fingerprint:'prior',graph:{rooms:[]}});await new Promise(setImmediate);
  h.requests.findLast(row=>row.path.includes('/variable/diff?')).resolve({changedRooms:[{key:'r'}],siteChanged:false});await first;w=h.render();
  assert.equal(w.comparisonKind,'previous');assert.equal(w.compareVersion.version,1);assert.equal(w.designDiff,'1 rooms changed.');
- const next=w.compareDrawing('alternative');const candidate=h.requests.findLast(row=>row.path.endsWith('/alt/versions/1'));
+ const next=w.compareDrawing('alternative');const candidate=h.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a'));
  candidate.resolve({...other,fingerprint:'wrong'});await next;w=h.render();
  assert.match(w.comparisonError,/identity changed/);assert.equal(w.comparisonLoading,false);assert.equal(w.comparisonKind,'previous');assert.equal(w.compareVersion.fingerprint,'prior');assert.equal(w.drawingError,'');assert.equal(w.drawingCurrent,true);
  w.setRun({...saved,taskVersion:3,currentPlanRef:{...saved.currentPlanRef,version:3,fingerprint:'new'}});w=h.render();assert.equal(w.compareVersion,null);assert.equal(w.comparisonError,'');
@@ -715,7 +721,7 @@ test('comparison keeps its successful pair and geometry when a later explicit co
 test('uncertain alternative selection blocks approval until read-only exact task reconciliation',async()=>{
  const h=workspaceHarness();let {w,saved}=await workspaceDrawing(h);const other={planId:'alt',version:1,fingerprint:'alt-fp'},next={...saved,taskVersion:2,data:{...saved.data,agent_design:{...saved.data.agent_design,candidates:[...saved.data.agent_design.candidates,other]}}};
  w.setRun(next);w=h.render();const selection={scope:{...w.workspaceScopeInput,epoch:1},taskId:'a',briefId:'brief-a',plan:other};
- const operation=w.selectAlternative(selection);h.requests.findLast(row=>row.path.endsWith('/alt/versions/1')).resolve({...other,graph:{rooms:[],assumptions:[]}});await new Promise(setImmediate);
+ const operation=w.selectAlternative(selection);h.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a')).resolve({...other,graph:{rooms:[],assumptions:[]}});await new Promise(setImmediate);
  h.requests.findLast(row=>row.path.endsWith('/brief-a/alternatives')).resolve({selectionRevision:4});await new Promise(setImmediate);
  h.requests.findLast(row=>row.path.endsWith('/brief-a/selection')).reject(Error('Lost reply'));await operation;w=h.render();
  assert.equal(w.selectionUncertain,true);assert.equal(w.drawingCurrent,false);assert.equal(w.drawingError,'');assert.ok(w.designVersion);assert.match(w.selectionError,/confirm/i);
@@ -730,7 +736,7 @@ test('uncertain alternative selection blocks approval until read-only exact task
 test('selection marker survives remount and task switches, is account isolated, and blocks stale Build callbacks',async()=>{
  const h=workspaceHarness();let {w,saved}=await workspaceDrawing(h);const other={planId:'alt',version:1,fingerprint:'alt-fp'},next={...saved,taskVersion:2,data:{...saved.data,agent_design:{...saved.data.agent_design,candidates:[...saved.data.agent_design.candidates,other]}}};
  w.setRun(next);w=h.render();const staleBuild=w.switchDrawingToBuild,selection={scope:{...w.workspaceScopeInput,epoch:1},taskId:'a',briefId:'brief-a',plan:other};
- const operation=w.selectAlternative(selection);h.requests.findLast(row=>row.path.endsWith('/alt/versions/1')).resolve({...other,graph:{rooms:[],assumptions:[]}});await new Promise(setImmediate);
+ const operation=w.selectAlternative(selection);h.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a')).resolve({...other,graph:{rooms:[],assumptions:[]}});await new Promise(setImmediate);
  h.requests.findLast(row=>row.path.endsWith('/brief-a/alternatives')).resolve({selectionRevision:4});await new Promise(setImmediate);
  const post=h.requests.findLast(row=>row.path.endsWith('/brief-a/selection'));assert.ok(post);
  const count=h.requests.length;await staleBuild();assert.equal(h.requests.length,count,'Captured Build closure cannot issue a command after marker creation');
@@ -740,7 +746,7 @@ test('selection marker survives remount and task switches, is account isolated, 
  let b=fresh.render('account-b');b.selectRun(next);b=fresh.render('account-b');assert.equal(b.selectionUncertain,false,'Another account does not inherit the marker');
  const check=workspaceHarness(h.storage);let c=check.render();c.selectRun(next);c=check.render();const reconcile=c.reconcilePlanSelection();
  check.requests.findLast(row=>row.path==='/api/service/tasks/a').resolve({...next,taskVersion:3,currentPlanRef:{...other,source:'variable',briefId:'brief-a'}});await new Promise(setImmediate);
- check.requests.findLast(row=>row.path.endsWith('/alt/versions/1')).resolve({...other,graph:{rooms:[],assumptions:[]}});await reconcile;c=check.render();assert.equal(c.selectionUncertain,false);assert.equal(c.drawingCurrent,true);
+ check.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a')).resolve({...other,graph:{rooms:[],assumptions:[]}});await reconcile;c=check.render();assert.equal(c.selectionUncertain,false);assert.equal(c.drawingCurrent,true);
  const after=workspaceHarness(h.storage);let reopened=after.render();reopened.selectRun(next);reopened=after.render();assert.equal(reopened.selectionUncertain,false,'Confirmed selection clears the stored marker');
 });
 
@@ -748,7 +754,7 @@ test('failed durable marker write prevents alternative selection POST',async()=>
  const storage={getItem:()=>null,setItem(){throw Error('storage disabled');},removeItem(){}};
  const h=workspaceHarness(storage);let {w,saved}=await workspaceDrawing(h);const other={planId:'alt',version:1,fingerprint:'alt-fp'},next={...saved,taskVersion:2,data:{...saved.data,agent_design:{...saved.data.agent_design,candidates:[...saved.data.agent_design.candidates,other]}}};
  w.setRun(next);w=h.render();const operation=w.selectAlternative({scope:{...w.workspaceScopeInput,epoch:1},taskId:'a',briefId:'brief-a',plan:other});
- h.requests.findLast(row=>row.path.endsWith('/alt/versions/1')).resolve({...other,graph:{rooms:[],assumptions:[]}});await new Promise(setImmediate);h.requests.findLast(row=>row.path.endsWith('/brief-a/alternatives')).resolve({selectionRevision:4});await operation;w=h.render();
+ h.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a')).resolve({...other,graph:{rooms:[],assumptions:[]}});await new Promise(setImmediate);h.requests.findLast(row=>row.path.endsWith('/brief-a/alternatives')).resolve({selectionRevision:4});await operation;w=h.render();
  assert.equal(h.requests.some(row=>row.path.endsWith('/brief-a/selection')),false);assert.match(w.selectionError,/not sent.*browser storage/i);
 });
 
@@ -775,13 +781,13 @@ test('selection waits for an in-flight binding and the mutation lock releases on
   const other={planId:'alt',version:1,fingerprint:'alt-fp'},next={...saved,taskVersion:2,data:{...saved.data,agent_design:{...saved.data.agent_design,candidates:[...saved.data.agent_design.candidates,other]}}};
   contender.setRun(next);contender=second.render();const selection={scope:{...contender.workspaceScopeInput,epoch:1},taskId:'a',briefId:'brief-a',plan:other};
   const binding=owner.acceptDrawing(),preflight=first.requests.findLast(row=>row.path.endsWith('/brief-a/alternatives'));assert.ok(preflight);
-  const queued=contender.selectAlternative(selection);assert.equal(second.requests.some(row=>row.path.endsWith('/alt/versions/1')),false,'No selection read or write starts while binding holds the lock');
+  const queued=contender.selectAlternative(selection);assert.equal(second.requests.some(row=>row.path.endsWith('/alt/versions/1?taskId=a')),false,'No selection read or write starts while binding holds the lock');
   if(stale){contender.selectRun(task('b'));second.render();}
   preflight.reject(Error('binding unavailable'));await binding;await new Promise(setImmediate);
-  const candidate=second.requests.findLast(row=>row.path.endsWith('/alt/versions/1'));
+  const candidate=second.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a'));
   if(stale){assert.equal(candidate,undefined,'A queued stale scope performs no mutation');await queued;}
   else{assert.ok(candidate,'Failure releases the lock for the waiting operation');candidate.reject(Error('selection unavailable'));await queued;
-   contender=second.render();const again=contender.selectAlternative(selection);const retry=second.requests.findLast(row=>row.path.endsWith('/alt/versions/1'));assert.notEqual(retry,candidate,'Failed selection also releases the lock');retry.reject(Error('still unavailable'));await again;
+   contender=second.render();const again=contender.selectAlternative(selection);const retry=second.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a'));assert.notEqual(retry,candidate,'Failed selection also releases the lock');retry.reject(Error('still unavailable'));await again;
   }
   assert.equal(first.requests.some(row=>row.path.endsWith('/brief-a/selection')),false);assert.equal(second.requests.some(row=>row.path.endsWith('/brief-a/selection')),false);
  }
@@ -793,7 +799,7 @@ test('Build and reconciliation wait for the original selection POST and recheck 
  owner.setRun(next);owner=first.render();contender.setRun(next);contender=second.render();continuing.setRun(next);continuing=third.render();const staleBuild=contender.switchDrawingToBuild;
  const selection=owner.selectAlternative({scope:{...owner.workspaceScopeInput,epoch:1},taskId:'a',briefId:'brief-a',plan:other});
  const queuedBuild=staleBuild(),queuedContinue=continuing.continueDesignBuild(),thirdBefore=third.requests.length,readsBefore=second.requests.filter(row=>row.path==='/api/service/tasks/a').length;
- first.requests.findLast(row=>row.path.endsWith('/alt/versions/1')).resolve({...other,graph:{rooms:[],assumptions:[]}});await new Promise(setImmediate);
+ first.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a')).resolve({...other,graph:{rooms:[],assumptions:[]}});await new Promise(setImmediate);
  first.requests.findLast(row=>row.path.endsWith('/brief-a/alternatives')).resolve({selectionRevision:4});await new Promise(setImmediate);
  const post=first.requests.findLast(row=>row.path.endsWith('/brief-a/selection'));assert.ok(post);contender=second.render();assert.equal(contender.selectionUncertain,true);
  const reconcile=contender.reconcilePlanSelection();assert.equal(second.requests.filter(row=>row.path==='/api/service/tasks/a').length,readsBefore,'Reconciliation waits while POST is in flight');
@@ -828,9 +834,36 @@ test('reconciliation cannot clear the marker after the current task changes duri
  const saved=task('a',{taskVersion:2,eventCursor:1,currentPlanRef:{planId:'old',version:1,fingerprint:'old',source:'variable',briefId:'brief-a'},data:{agent_design:{briefId:'brief-a',candidates:[other],assumptions:[]}}});
  let w=h.render();w.selectRun(saved);w=h.render();assert.equal(w.selectionUncertain,true);
  const pending=w.reconcilePlanSelection();h.requests.findLast(row=>row.path==='/api/service/tasks/a').resolve({...saved,taskVersion:3,currentPlanRef:{...other,source:'variable',briefId:'brief-a'}});await new Promise(setImmediate);
- const drawing=h.requests.findLast(row=>row.path.endsWith('/alt/versions/1'));assert.ok(drawing);
+ const drawing=h.requests.findLast(row=>row.path.endsWith('/alt/versions/1?taskId=a'));assert.ok(drawing);
  w=h.render();w.setRun({...saved,taskVersion:4,eventCursor:2,currentPlanRef:{planId:'new',version:1,fingerprint:'new',source:'variable',briefId:'brief-a'}});w=h.render();
  drawing.resolve({...other,graph:{rooms:[],assumptions:[]}});await pending;w=h.render();assert.equal(w.selectionUncertain,true);assert.equal(w.actionBusy,false);assert.ok(selectionMarker.readSelectionMarker(h.storage,'account-a','a','brief-a').plan);
+});
+
+test('wall drag captures its exact base and expires after an intervening task or drawing change',async()=>{
+ const h=workspaceHarness(),plan={planId:'plan-a',version:2,fingerprint:'fp-a'};
+ const saved=task('a',{mode:'plan',projectId:'project-a',taskVersion:1,
+  currentPlanRef:{...plan,source:'variable',briefId:'brief-a'},
+  data:{agent_design:{briefId:'brief-a',candidates:[plan],assumptions:[]}}});
+ let w=h.render();const refresh=w.refresh();
+ for(const row of h.requests)row.resolve(row.path.endsWith('/config')
+  ?{models:[],capabilities:{version:1,features:{planEditing:true}}}:[]);
+ await refresh;w=h.render();w.selectRun(saved);w=h.render();
+ h.effects.findLast(fn=>fn.toString().includes('Saved drawing identity changed'))();
+ h.requests.findLast(row=>row.path.includes('/variable/plans/plan-a/versions/2')).resolve({...plan,graph:{
+  level:{key:'ground'},rooms:[{key:'k',name:'Kitchen',rect:[0,0,3,4]},{key:'d',name:'Dining',rect:[3,0,6,4]}],
+  walls:[{key:'partition',start:[3,0],end:[3,4],roomKeys:['k','d']}]}});
+ await tick();w=h.render();
+ const move=w.beginSharedWallDrag('partition');
+ w.setSelectedDesignElement('different-wall');w=h.render();move(300);
+ assert.deepEqual({...h.wallPreviews[0]},{
+  ...plan,taskId:'a',projectId:'project-a',briefId:'brief-a',levelKey:'ground',wallKey:'partition',
+  operationId:h.wallPreviews[0].operationId,prompt:'Move this wall 300 mm toward Dining.'});
+ const blocked=w.beginSharedWallDrag('partition');
+ w.setRun({...saved,taskVersion:2,status:'running'});w=h.render();assert.equal(w.beginSharedWallDrag,undefined);
+ w.setRun({...saved,taskVersion:3});w=h.render();blocked(-300);assert.equal(h.wallPreviews.length,1);
+ const stale=w.beginSharedWallDrag('partition');
+ w.setRun({...saved,taskVersion:4,currentPlanRef:{...saved.currentPlanRef,version:3}});w=h.render();
+ assert.equal(w.beginSharedWallDrag,undefined);stale(300);assert.equal(h.wallPreviews.length,1);
 });
 
 test('plan revision requires the exact current drawing and never changes mode or sends',async()=>{
@@ -842,7 +875,7 @@ test('plan revision requires the exact current drawing and never changes mode or
 
 test('same-task drawing replacement discards a deferred comparison before it can request or show a diff',async()=>{
  const h=workspaceHarness();let {w,saved}=await workspaceDrawing(h);const comparing=w.compareDrawing();
- const prior=h.requests.findLast(row=>row.path==='/api/service/variable/plans/plan-a/versions/1');assert.ok(prior);
+ const prior=h.requests.findLast(row=>row.path==='/api/service/variable/plans/plan-a/versions/1?taskId=a');assert.ok(prior);
  w.setRun({...saved,taskVersion:2,currentPlanRef:{...saved.currentPlanRef,version:3,fingerprint:'fp-new'}});w=h.render();
  prior.resolve({planId:'plan-a',version:1,fingerprint:'fp-old',graph:{rooms:[]}});await comparing;w=h.render();
  assert.equal(w.compareVersion,null);assert.equal(w.designDiff,'');assert.equal(w.drawingError,'');assert.equal(w.actionBusy,false);
@@ -851,7 +884,7 @@ test('same-task drawing replacement discards a deferred comparison before it can
 
 test('old comparison finally cannot unlock a newer placement read',async()=>{
  const h=workspaceHarness();let {w}=await workspaceDrawing(h);w.setDeviceId('device-a');w=h.render();const comparing=w.compareDrawing();
- const prior=h.requests.findLast(row=>row.path==='/api/service/variable/plans/plan-a/versions/1');w=h.render();const placement=w.reviewPlacement();w=h.render();assert.equal(w.actionBusy,true);
+ const prior=h.requests.findLast(row=>row.path==='/api/service/variable/plans/plan-a/versions/1?taskId=a');w=h.render();const placement=w.reviewPlacement();w=h.render();assert.equal(w.actionBusy,true);
  prior.resolve({planId:'plan-a',version:1,fingerprint:'old'});await comparing;w=h.render();assert.equal(w.actionBusy,true);
  h.requests.findLast(row=>row.path.includes('/build-context?')).resolve({sessionId:'s',documentId:'d',revision:1,plans:[]});await placement;assert.equal(h.render().actionBusy,false);
 });
@@ -881,7 +914,7 @@ test('placement read rejects an old task or device without clearing a newer acti
 test('stale comparison diff and stale selection response never update the new drawing or send acceptance',async()=>{
  for(const action of ['compare','accept']){
   const h=workspaceHarness();let {w,saved}=await workspaceDrawing(h);const operation=action==='compare'?w.compareDrawing():w.acceptDrawing();
-  if(action==='compare')h.requests.findLast(row=>row.path==='/api/service/variable/plans/plan-a/versions/1').resolve({planId:'plan-a',version:1,fingerprint:'old'});
+  if(action==='compare')h.requests.findLast(row=>row.path==='/api/service/variable/plans/plan-a/versions/1?taskId=a').resolve({planId:'plan-a',version:1,fingerprint:'old'});
   else h.requests.findLast(row=>row.path==='/api/service/variable/briefs/brief-a/alternatives').resolve({selectionRevision:1});
   await new Promise(setImmediate);const pending=h.requests.findLast(row=>action==='compare'?row.path.includes('/variable/diff?'):row.path==='/api/service/variable/briefs/brief-a/selection');assert.ok(pending);
   w=h.render();w.setRun({...saved,taskVersion:2,currentPlanRef:{...saved.currentPlanRef,version:3,fingerprint:'new'}});h.render();

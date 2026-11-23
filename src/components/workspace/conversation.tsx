@@ -29,6 +29,8 @@ import { PlanCanvas } from '../plan-canvas';
 import { EvidenceResults } from '../evidence-results';
 import { DraftAssessmentDetails } from '../draft-assessment';
 import { AgentLimit } from '../agent-memory';
+import {WallAreas,WallChangeCard} from './wall-change-card';
+import {isWallResult} from '@/lib/wall-change.mjs';
 import { Composer } from './composer';
 import { RetryOnModel } from './retry-on-model';
 import { DisplayActionsTurn, type DisplayActionsApi } from './display-actions';
@@ -69,6 +71,9 @@ function Mark({ large = false }: { large?: boolean }) {
 
 export type ConversationPanelProps = Pick<
   WorkspaceState,
+  | 'activeDrawing'
+  | 'wallChange'
+  | 'setSelectedDesignElement'
   | 'liveRuntime'
   | 'desktopPreview'
   | 'capabilities'
@@ -233,7 +238,26 @@ export type ConversationPanelProps = Pick<
 > & {workAreaActions: WorkAreaActions; displayActions?: DisplayActionsApi; reviewGate?: {locked: boolean}};
 
 export function ConversationPanel(props: ConversationPanelProps) {
-  const {workAreaActions, runId, scene} = props;
+  const {workAreaActions,runId,scene,wallChange}=props;
+  const focusSavedWall=useRef<string|null>(null);
+  const wallHistory=(props.run?.wallEditResults??[]).filter(row=>isWallResult(row)&&row.status==='committed'&&row.taskId===props.run?.id&&row.projectId===(props.run?.projectId??null));
+  const wallRequest=wallChange?.draft?.request;
+  const wallOnScreen=Boolean(wallRequest&&props.activeDrawing?.planId===wallRequest.planId&&props.activeDrawing.version===wallRequest.version&&props.activeDrawing.fingerprint===wallRequest.fingerprint);
+  const roomReportLoading=props.run?.currentPlanRef?.source==='variable'&&(!props.designVersion||props.drawingLoading||Boolean(wallHistory.length&&!props.activeDrawing?.graph.level));
+  const openRoomReport=(opener:HTMLElement)=>{
+    if(roomReportLoading)return;
+    const drawing=props.activeDrawing;
+    if(!drawing?.graph.level){workAreaActions.openSavedReport(opener);return;}
+    workAreaActions.openDrawing(opener);
+    requestAnimationFrame(()=>{
+      const schedule=document.querySelector<HTMLDetailsElement>('#workspace-drawing details[data-room-schedule]');
+      if(schedule?.dataset.roomSchedule!==drawing.fingerprint)return;
+      schedule.open=true;schedule.querySelector('summary')?.focus();
+    });
+  };
+  const openVersion=async(planId:string,version:number,fingerprint:string)=>{
+    if(await wallChange.open({planId,version,fingerprint}))workAreaActions.openDrawing();
+  };
   const {
     liveRuntime,
     desktopPreview,
@@ -662,6 +686,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
                         );
                       })()}
                       {includesIndex(designTurn) && designReview}
+                      {includesIndex(designTurn)&&wallHistory[0]?.baseFingerprint&&<Button variant="secondary" size="sm" disabled={props.actionBusy}
+                        onClick={()=>void openVersion(wallHistory[0].planId,wallHistory[0].baseVersion,wallHistory[0].baseFingerprint!)}>Open Version {wallHistory[0].baseVersion}</Button>}
                       {includesIndex(nativeTurn) && nativeReview}
                       {ordinal < displayedTurns.length - 1 && !includesIndex(designTurn) && (
                         <SavedTurnResult
@@ -1523,9 +1549,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
                 <section className="conversation-artifacts" aria-label="Task outputs">
                   {run.status === 'completed' && d?.agent_design?.candidates?.length &&
                    (!props.runtimeConfig?.supportedExports || props.runtimeConfig.supportedExports.includes('report-json')) ? (
-                    <button type="button" onClick={event => workAreaActions.openSavedReport(event.currentTarget)}>
+                    <button type="button" disabled={roomReportLoading} onClick={event => openRoomReport(event.currentTarget)}>
                       <Table2 size={16} aria-hidden="true" />
-                      <span>Open room report<small>Room schedule from the concept</small></span>
+                      <span>Open room report<small>{roomReportLoading?'Loading the saved drawing…':props.activeDrawing?.graph.level?'Room schedule · Version '+props.activeDrawing.version:'Room schedule from the concept'}</small></span>
                       <ArrowUpRight size={13} aria-hidden="true" />
                     </button>
                   ) : null}
@@ -1536,6 +1562,18 @@ export function ConversationPanel(props: ConversationPanelProps) {
                   </button>
                 </section>
               )}
+              {wallHistory.map(row=><section key={row.operationId} className="conversation-artifacts" aria-label={'Saved wall change, Version '+row.version}>
+                <strong>{row.prompt}</strong><h3 tabIndex={-1} ref={node=>{
+                  if(node&&focusSavedWall.current===row.operationId){focusSavedWall.current=null;node.focus();}
+                }}>Saved · Version {row.version}</h3><p>{Math.abs(row.offsetMm)} mm</p>
+                <WallAreas areas={row.areas}/>
+                <div className="plan-actions">{row.baseFingerprint&&<Button variant="secondary" disabled={props.actionBusy}
+                  onClick={()=>void openVersion(row.planId,row.baseVersion,row.baseFingerprint!)}>Open Version {row.baseVersion}</Button>}
+                  <Button variant="secondary" disabled={props.actionBusy} onClick={()=>void openVersion(row.planId,row.version,row.fingerprint)}>Open Version {row.version}</Button></div>
+              </section>)}
+              <WallChangeCard change={wallChange} onScreen={wallOnScreen} onApply={id=>{focusSavedWall.current=id;}} focusWall={async()=>{
+                if(wallRequest&&(wallOnScreen||await wallChange.open(wallRequest))){props.setSelectedDesignElement(wallRequest.wallKey);workAreaActions.openDrawing();}
+              }}/>
             </ConversationContent>
             <ConversationScrollButton aria-label="Jump to latest message" />
           </Conversation>

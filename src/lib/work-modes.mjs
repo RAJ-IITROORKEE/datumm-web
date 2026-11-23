@@ -20,7 +20,8 @@ export function sectionForDrawerTab(tab) {
 }
 
 /** One key per reviewable version: the plan version, plus the exact proposal when one is waiting. */
-export function reviewVersionOf({ planVersion, proposalHash } = {}) {
+export function reviewVersionOf({ planId, planVersion, fingerprint, proposalHash } = {}) {
+  if (planId) return JSON.stringify([planId, planVersion, fingerprint, proposalHash]);
   return `p${Number.isInteger(planVersion) ? planVersion : 0}${proposalHash ? `:${proposalHash}` : ''}`;
 }
 

@@ -126,6 +126,11 @@ test('completed concept exposes the current room report and artifact navigation 
  assert.deepEqual(calls,[['report','room-report'],['exports','saved-artifacts']]);
  assert.equal(outputActions('failed').length,1);
  assert.equal(outputActions('completed',['svg']).length,1);
+ run.currentPlanRef={source:'variable',planId:'plan-a',version:2,fingerprint:'edited'};
+ const [hydrating]=outputActions('completed');
+ assert.equal(hydrating.props.disabled,true);
+ hydrating.props.onClick({currentTarget:'hydrating-report'});
+ assert.equal(calls.length,2,'revision hydration must never open a generic task report');
 });
 
 test('empty latest failure offers only scoped navigation and preserves earlier answers',()=>{

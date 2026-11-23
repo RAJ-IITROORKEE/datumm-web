@@ -20,8 +20,13 @@ test('the proxy forwards the plan edit route and nothing next to it', async () =
   assert.equal((await send('variable/plans/plan-1/versions/3/edits')).status, 200);
   assert.equal(calls[0].path, '/v1/variable/plans/plan-1/versions/3/edits');
   assert.equal(calls[0].init.method, 'POST');
+  for (const phase of ['preview','apply']) {
+    const path = 'variable/plans/plan-1/versions/3/wall-edits/' + phase;
+    assert.equal((await send(path)).status,200);
+    assert.equal(calls.at(-1).path,'/v1/' + path);
+  }
   calls.length = 0;
-  for (const path of ['variable/plans/plan-1/versions/3/edits/extra', 'variable/plans/plan-1/versions/x/edits', 'variable/plans/plan-1/edits', 'variable/plans/a/b/versions/3/edits']) {
+  for (const path of ['variable/plans/plan-1/versions/3/wall-edits/delete','variable/plans/plan-1/versions/3/edits/extra', 'variable/plans/plan-1/versions/x/edits', 'variable/plans/plan-1/edits', 'variable/plans/a/b/versions/3/edits']) {
     assert.equal((await send(path)).status, 404, path);
   }
   assert.equal(calls.length, 0);

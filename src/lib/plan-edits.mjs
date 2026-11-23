@@ -69,6 +69,13 @@ export function openingEdit(graph, openingKey, action, fields = {}) {
 export const editPath = (drawing) => `variable/plans/${encodeURIComponent(drawing.planId)}/versions/${drawing.version}/edits`;
 export const editBody = (drawing, edit) => ({ fingerprint: drawing.fingerprint, edit });
 
+export function savedDrawingPath(ref,taskId,projectId,retry=false) {
+  const query=new URLSearchParams({taskId});
+  if(projectId)query.set('projectId',projectId);
+  if(retry)query.set('retryRender','true');
+  return 'variable/plans/'+encodeURIComponent(ref.planId)+'/versions/'+ref.version+'?'+query;
+}
+
 /** Edits apply to generated schema 3 or 4 plans only; a graph that does not say is given the benefit of the doubt. */
 export const editablePlan = (graph) => (graph?.schemaVersion === undefined || [3, 4].includes(graph.schemaVersion)) && (graph?.provenance?.source === undefined || graph.provenance.source === 'deterministic');
 

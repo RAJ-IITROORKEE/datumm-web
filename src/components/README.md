@@ -4,6 +4,10 @@ All UI. `workspace.tsx` composes the studio from `workspace/`; state lives in on
 
 ## Folders
 
+`wall-change-overlay.tsx` draws the base and proposed wall in model coordinates. `workspace/wall-change-card.tsx` renders the approval and measured area change. `workspace/use-wall-change.ts` binds the request, result and historical read to the captured drawing.
+
+`workspace/review-screen.tsx` inspects each candidate's exact saved drawing and findings, with a separate action to make it the working concept. `PlanHighlights` in `plan-drawing.tsx` shares the geometry overlay between Review and the canvas.
+
 | Folder | Holds |
 | --- | --- |
 | `ui/` | shadcn-style primitives: Button, Card, Dialog, DropdownMenu, Input, Sheet, Switch, Tooltip and others (Radix, `cva`, `tailwind-merge`) |

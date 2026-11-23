@@ -28,7 +28,7 @@ function setup({allowed = true, fail = {}} = {}) {
     calls.push([method, path, body]);
     if (fail[path]) throw fail[path];
     if (path.endsWith('/edits')) return {planId: 'p', version: 3, fingerprint: 'f3', changes: {rooms: [{key: 'a'}, {key: 'b'}]}, findings: {schema: 'datumm.findings.v1', ruleSet: 'r', status: 'pass', findings: []}};
-    if (path === 'variable/plans/p/versions/3') return saved;
+    if (path === 'variable/plans/p/versions/3?taskId=t') return saved;
     if (path === 'variable/briefs/b1/alternatives') return {selectionRevision: 7};
     if (path === 'variable/briefs/b1/selection') return {};
     if (path === 'tasks/t') return run;
@@ -47,7 +47,7 @@ const rename = {kind: 'rename', roomKey: 'a', name: 'Pantry'};
 test('a saved edit becomes the current version through selection and a task reload, then reports plainly', async () => {
   const t = setup();
   await t.current().apply(rename);
-  assert.deepEqual(t.calls.map(([method, path]) => `${method} ${path}`), ['POST variable/plans/p/versions/2/edits', 'GET variable/plans/p/versions/3', 'GET variable/briefs/b1/alternatives', 'POST variable/briefs/b1/selection', 'GET tasks/t']);
+  assert.deepEqual(t.calls.map(([method, path]) => `${method} ${path}`), ['POST variable/plans/p/versions/2/edits', 'GET variable/plans/p/versions/3?taskId=t', 'GET variable/briefs/b1/alternatives', 'POST variable/briefs/b1/selection', 'GET tasks/t']);
   assert.deepEqual(plain(t.calls[0][2]), {fingerprint: 'f2', edit: rename});
   assert.deepEqual(plain(t.calls[3][2]), {planId: 'p', version: 3, fingerprint: 'f3', expectedSelectionRevision: 7});
   assert.equal(t.state.design.version, 3);assert.equal(t.state.run.id, 't');assert.equal(t.state.cleared, 1);
@@ -101,7 +101,7 @@ test('going back to an earlier version only reads it', async () => {
   const t = setup();
   t.ctx.api = async (path, method = 'GET') => {t.calls.push([method, path]);return {planId: 'p', version: 1, fingerprint: 'f1', svg: '', graph};};
   await t.current().open(1);
-  assert.deepEqual(t.calls, [['GET', 'variable/plans/p/versions/1']]);
+  assert.deepEqual(t.calls, [['GET', 'variable/plans/p/versions/1?taskId=t']]);
   assert.equal(t.state.design.version, 1);assert.equal(t.state.run, null);
   await t.current().open(0);
   assert.equal(t.calls.length, 1);

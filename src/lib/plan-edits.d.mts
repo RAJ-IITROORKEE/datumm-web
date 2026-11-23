@@ -1,3 +1,4 @@
+export function savedDrawingPath(ref:{planId:string;version:number},taskId:string,projectId?:string|null,retry?:boolean):string;
 export type EditGraph = {
   rooms?: { key: string; name: string; kind?: string }[];
   walls?: { key: string; start: number[]; end: number[]; roomKeys?: string[]; curve?: { kind?: string } }[];

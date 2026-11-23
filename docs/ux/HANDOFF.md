@@ -4,6 +4,8 @@ Overwritten at every checkpoint. Read [AGENTS.md](../../AGENTS.md) first, then t
 
 Updated 21 November 2026 for the Phase 3B local checkpoint.
 
+The local [Milestone A, one editable browser plan](web-first-2d-floor-plan-roadmap-2026-11-21.md#milestone-a-overview-and-goals) verified the [selected-wall chat workflow](web-first-2d-floor-plan-roadmap-2026-11-21.md#milestone-a--selected-kitchen-wall) and [direct wall dragging](web-first-2d-floor-plan-roadmap-2026-11-21.md#milestone-a--direct-wall-dragging). [Milestone B, alternatives and review](web-first-2d-floor-plan-roadmap-2026-11-21.md#milestone-b--alternatives-and-review) generated three 3BHK concepts, surfaced candidate-specific checks, and preserved both siblings when Concept 1 advanced to Version 2. Milestone C delivered CAD packages for both saved revisions. [Milestone D](web-first-2d-floor-plan-roadmap-2026-11-21.md#milestone-d--approved-revit-build) has its local build gate tested (23 Nov). The native write and readback have not run: they need Revit open on a new test document with the DATUMM desktop connected, then owner approval. A browser pass on 23 Nov covered open, review, comment, rename, accept and reload, the Build hand-off and export of the saved 3BHK. It fixed annotations on agent plans, which were always refused. The signed-in Phase 3B PDF isolation and historical citation checks passed before this packet began.
+
 ## Architectural agent MVP (21 Nov)
 
 Phase 1 of the [architectural agent and retrieval MVP](architectural-agent-mvp-2026-11-21.md#phase-1-local-result) passed local browser checks. The 3BHK Ask and Plan results stayed readable after save and reload. The checklist distinguished confirmed steps from a finished response. Phase 2 covers autonomous planning and dispatch. The Q1 production rollout has a separate trace window and approval.
@@ -48,6 +50,8 @@ Phase 1 of the [architectural agent and retrieval MVP](architectural-agent-mvp-2
 
 | Phase | Status | Next action |
 | --- | --- | --- |
+| Browser plan B | Locally verified. [Packet and result](web-first-2d-floor-plan-roadmap-2026-11-21.md#milestone-b--alternatives-and-review) | Milestone C export and independent DXF readback |
+| Browser plan C | Verified both CAD packages with independent DXF readback | Milestone D, approved Revit construction |
 | 3B | Local checkpoint. [Packet and result](phase-3b-multimodal-project-retrieval.md) | Verify the Linux image before a production rollout |
 | S0 | Done: [packet](s0-source-verification-and-baseline.md) | none |
 | C1 | Done 16 Nov: [packet and result](c1-capability-contract-and-config.md) | Decide `history/done` and the unused `organizeDone`; browser scenarios were not run |

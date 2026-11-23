@@ -5,6 +5,7 @@ import { checksLine, parseFindings } from './plan-checks.mjs';
 
 const MAX_VERSIONS = 50;
 const ID = /^[a-zA-Z0-9-]{1,64}$/;
+const FINGERPRINT = /^[a-f0-9]{64}$/;
 const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const isVersion = (value) => Number.isInteger(value) && value >= 1;
@@ -15,11 +16,26 @@ const textList = (value) => {
 };
 const one = (value) => (typeof value === 'string' ? value : null);
 
-/** Reads the page query (`task`, `plan`, `version`); null unless plan and version are valid. */
+/** Reads an exact revision link. Older links can omit project and fingerprint. */
 export function packageRequest(params) {
   const plan = one(params?.plan), version = one(params?.version), task = one(params?.task);
+  const project = one(params?.project), fingerprint = one(params?.fingerprint);
   if (!plan || !ID.test(plan) || !version || !/^[1-9][0-9]{0,5}$/.test(version)) return null;
-  return { planId: plan, version: Number(version), taskId: task && ID.test(task) ? task : null };
+  const taskId = task && ID.test(task) ? task : null;
+  if (params.project !== undefined && (!taskId || !project || !ID.test(project))) return null;
+  if (params.fingerprint !== undefined && (!fingerprint || !FINGERPRINT.test(fingerprint))) return null;
+  return {
+    planId: plan, version: Number(version), taskId,
+    ...(project ? { projectId: project } : {}), ...(fingerprint ? { fingerprint } : {}),
+  };
+}
+
+export function revisionPackageHref({ planId, version, taskId, projectId, fingerprint }) {
+  const query = new URLSearchParams({ plan: planId, version: String(version) });
+  if (taskId) query.set('task', taskId);
+  if (projectId) query.set('project', projectId);
+  if (fingerprint) query.set('fingerprint', fingerprint);
+  return `/revision-package?${query}`;
 }
 
 function parseRoomChange(row) {
@@ -88,7 +104,10 @@ export function parsePackage(raw) {
   const linked = versions.every((row, index) => (
     index === 0 ? row.parentVersion === null : row.parentVersion === versions[index - 1].version));
   if (!linked || versions.at(-1).version !== raw.version) return null;
-  return { planId: raw.planId, version: raw.version, versions };
+  return {
+    planId: raw.planId, version: raw.version, versions,
+    ...(raw.deliveryAvailable === true ? { deliveryAvailable: true } : {}),
+  };
 }
 
 const FIELD_VERBS = { name: 'renamed', rect: 'resized', boundary: 'resized', area: 'resized' };

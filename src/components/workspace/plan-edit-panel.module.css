@@ -18,6 +18,10 @@
 .noticeActions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .earlier{display:flex;flex-direction:column;gap:6px;align-items:flex-start;margin:0;font-size:13px;line-height:20px}
 .confirm{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1px solid var(--line-strong);border-radius:8px}
+.wallPreview{display:block;width:100%;height:76px;background:var(--panel);border-radius:6px}
+.wallAreas{border-collapse:collapse;text-align:left;font-size:13px;line-height:20px;font-variant-numeric:tabular-nums}
+.wallAreas th,.wallAreas td{padding:4px 8px;border-bottom:1px solid var(--line)}
+.wallAreas td{text-align:right;white-space:nowrap}
 .confirm p{margin:0;font-size:13px;line-height:20px}
 @media (prefers-reduced-motion:no-preference){.notice{animation:rise .16s ease-out}}
 @keyframes rise{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}

@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 import * as React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import ts from 'typescript';
-import { planSheet, pointInRoom, wallLength, formatLength, rectangularClearDimensions } from '../src/lib/plan-geometry.mjs';
+import { planSheet, pointInRoom, wallPath, wallLength, formatLength, rectangularClearDimensions } from '../src/lib/plan-geometry.mjs';
 import { answerOutputs, answerTableCsv } from '../src/lib/answer-outputs.mjs';
 import { answerPreview, isCompactProse, validateAnswerPresentation } from '../src/lib/answer-presentation.mjs';
 import * as feedbackLib from '../src/lib/answer-feedback.mjs';
@@ -65,22 +65,98 @@ const drawing = {
     rooms: [{ key: 'study', name: 'Study', rect: [0, 0, 6000, 6000], areaMm2: 36000000 }],
     walls: [{ key: 'south', start: [0, 0], end: [6000, 0] }], openings: [] },
 };
-function canvasHarness(drawingExports = {}) {
+function canvasHarness(drawingExports = {}, globals = {}) {
   const annotations = { loaded: true, data: { comments: [{ id: 'comment-a', number: 1, roomKey: 'study', x: 1000, y: 1000, text: 'Review this room', status: 'open' }], draft: null } };
   const document = { activeElement: null, getElementById: () => null, addEventListener() {}, removeEventListener() {} };
   const harness = componentHarness('../src/components/plan-canvas.tsx', {
     'next/dynamic': { __esModule: true, default: () => 'PlanThree' },
     '@/lib/drawing-export-identity.mjs': { drawingExportName, safeDrawingSegment },
-    '@/lib/plan-geometry.mjs': { planSheet, pointInRoom, wallLength, formatLength, rectangularClearDimensions },
+    '@/lib/plan-geometry.mjs': { planSheet, pointInRoom, wallPath, wallLength, formatLength, rectangularClearDimensions },
     '@/lib/plan-viewport.mjs': viewport,
     './plan-canvas-annotations': { createCanvasAnnotationStore: () => ({ load() {}, getSnapshot: () => annotations }), EMPTY_ANNOTATIONS: { comments: [], draft: null }, EMPTY_ANNOTATION_SNAPSHOT: annotations },
     './plan-drawing': { PlanDrawing: 'PlanDrawing', ...drawingExports },
     '@/lib/canvas-shortcuts.mjs': shortcuts,
     './canvas-dock': { CanvasDock: 'CanvasDock', DockButton: 'DockButton', DockSep: 'DockSep' },
     './canvas-shortcut-help': { CanvasShortcutHelp: 'CanvasShortcutHelp' },
-  }, { window: {}, document, getComputedStyle: () => ({ visibility: 'visible' }) });
+  }, { ...globals, window: {}, document, getComputedStyle: () => ({ visibility: 'visible' }) });
   return { ...harness, document };
 }
+
+test('shared-wall drag binds the wall at press, measures snapped model displacement and cancels on navigation', () => {
+  class Point {
+    constructor(x,y){this.x=x;this.y=y;}
+    matrixTransform(m){return new Point(m.a*this.x+m.c*this.y+m.e,m.b*this.x+m.d*this.y+m.f);}
+  }
+  let resize;
+  class Observer {
+    constructor(notify){resize=(width,height)=>notify([{contentRect:{width,height}}]);}
+    observe(){resize(800,600);}
+    disconnect(){}
+  }
+  const h=canvasHarness({}, {DOMPoint:Point,ResizeObserver:Observer});
+  const graph={...drawing.graph,walls:[
+    {key:'vertical',start:[4000,4000],end:[4000,0],roomKeys:['study','hall']},
+    {key:'horizontal',start:[4000,4000],end:[0,4000],roomKeys:['study','hall']},
+    ...drawing.graph.walls,
+  ]};
+  const captured=[],submitted=[];
+  const props={drawing:{...drawing,graph},onBeginSharedWallDrag:key=>{
+    captured.push(key);return offset=>submitted.push([key,offset]);
+  }};
+  const tree=h.render('PlanCanvas',props);
+  control(tree,'Plan drawing').props.ref.current={};h.flushEffects();
+  const region=control(tree,'Plan drawing'),panel=elements(tree).find(node=>node.props.role==='tabpanel');
+  const svg=elements(tree).find(node=>node.type==='PlanDrawing');
+  // A translated, quarter-turned sheet at fit, where 300 mm spans just 3.6 pixels.
+  svg.props.svgRef.current={getScreenCTM:()=>({a:0,b:.012,c:-.012,d:0,
+    inverse:()=>({a:0,b:-1/.012,c:1/.012,d:0,e:-500,f:2000})})};
+  const attributes={},label={setAttribute(){},textContent:''};
+  const ghost=elements(tree).find(node=>node.props['data-wall-drag-preview']==='');
+  ghost.props.ref.current={querySelector:tag=>tag==='text'?label:{setAttribute(){}},
+    setAttribute:(name,value)=>{attributes[name]=value;}};
+  let key='vertical';
+  const wall={closest:()=>wall,getAttribute:()=>key,setPointerCapture(){}};
+  const frame={focus(){},hasPointerCapture:()=>false,contains:()=>true};
+  const event=(x,y)=>({clientX:x,clientY:y,pointerId:1,pointerType:'mouse',button:0,
+    currentTarget:frame,target:wall,preventDefault(){}});
+  region.props.onPointerDown(event(100,100));
+  key='horizontal';
+  region.props.onPointerMove(event(130,103.6));
+  assert.equal(attributes.transform,'translate(300 0)');
+  assert.equal(label.textContent,'+300 mm');
+  region.props.onPointerUp(event(130,103.6));
+  assert.equal(attributes.visibility,'hidden');
+  assert.deepEqual(submitted,[['vertical',300]]);
+  region.props.onPointerDown(event(100,100));
+  region.props.onPointerUp(event(96.4,140));
+  assert.deepEqual(submitted.at(-1),['horizontal',-300]);
+  region.props.onPointerDown(event(100,100));region.props.onPointerUp(event(101,104));
+  region.props.onPointerDown(event(100,100));region.props.onPointerCancel();
+  region.props.onPointerUp(event(104,100));
+  region.props.onPointerDown(event(100,100));
+  panel.props.onKeyDown({...event(100,100),key:'Escape'});
+  region.props.onPointerUp(event(104,100));
+  region.props.onPointerDown(event(100,100));
+  region.props.onKeyDown({...event(100,100),target:frame,key:'ArrowLeft'});
+  region.props.onPointerUp(event(104,100));
+  key='south';region.props.onPointerDown(event(100,100));
+  key='vertical';
+  const touch=(id,x,y)=>({...event(x,y),pointerType:'touch',pointerId:id});
+  region.props.onPointerDown(touch(1,100,100));region.props.onPointerMove(touch(1,100,104));
+  region.props.onPointerDown(touch(2,150,104));
+  assert.equal(attributes.visibility,'hidden');
+  region.props.onPointerUp(touch(2,150,104));region.props.onPointerUp(touch(1,100,104));
+  region.props.onPointerDown(event(100,100));
+  region.props.onPointerMove(event(100,104));
+  resize(900,600);
+  assert.equal(attributes.visibility,'hidden');
+  region.props.onPointerUp(event(100,104));
+  assert.equal(captured.length,8);
+  assert.equal(submitted.length,2);
+  key='vertical';
+  control(h.render('PlanCanvas',{...props,readOnly:true}),'Plan drawing').props.onPointerDown(event(100,100));
+  assert.equal(captured.length,8);
+});
 
 test('changing exact drawing identity resets 3D, cut and open display before reviewing the replacement', () => {
   const h = canvasHarness();

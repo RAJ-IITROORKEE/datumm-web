@@ -13,6 +13,8 @@ type Props={
   roomNames?:Record<string,string>;
   /** Keys currently highlighted in the drawing, so Show can toggle. */
   activeKeys?:string[];
+  availableKeys?:ReadonlySet<string>;
+  highlightView?:string;
   onShow:(keys:string[])=>void;
   onRetry?:()=>void;
   /** Model advice from `critiqueFor`; shown apart from the rules and never counted in them. */
@@ -20,13 +22,13 @@ type Props={
 };
 const statusIcon={pass:CircleCheck,warn:TriangleAlert,fail:CircleX} as const;
 
-function Row({finding,roomNames,active,onShow}:{finding:Finding;roomNames?:Record<string,string>;active:boolean;onShow:(finding:Finding)=>void}){
-  const blocking=finding.severity==='blocking',keys=refsToHighlights(finding),where=refsSummary(finding,roomNames);
+function Row({finding,roomNames,keys,active,onShow}:{finding:Finding;roomNames?:Record<string,string>;keys:string[];active:boolean;onShow:()=>void}){
+  const blocking=finding.severity==='blocking',where=refsSummary(finding,roomNames);
   const Icon=blocking?CircleX:CircleAlert;
   return <li className={styles.row} data-severity={finding.severity}>
     <div className={styles.rowHead}>
       <span className={styles.severity}><Icon size={14} aria-hidden/>{blocking?'Problem':'Advice'}</span>
-      {keys.length>0&&<Button type="button" size="sm" variant="secondary" aria-pressed={active} onClick={()=>onShow(finding)}>{active?<EyeOff size={13} aria-hidden/>:<Eye size={13} aria-hidden/>}{active?'Hide':'Show'}<span className={styles.sr}> {finding.message} in the plan</span></Button>}
+      {keys.length>0&&<Button type="button" size="sm" variant="secondary" aria-pressed={active} onClick={onShow}>{active?<EyeOff size={13} aria-hidden/>:<Eye size={13} aria-hidden/>}{active?'Hide':'Show'}<span className={styles.sr}> {finding.message} in the plan</span></Button>}
     </div>
     <p className={styles.message}>{finding.message}</p>
     {where&&<p className={styles.where}>Where: {where}</p>}
@@ -47,7 +49,7 @@ function DesignReview({critique}:{critique:Critique|null|undefined}){
   </section>;
 }
 
-export function ChecksReport({findings,loading=false,roomNames,activeKeys=[],onShow,onRetry,critique}:Props){
+export function ChecksReport({findings,loading=false,roomNames,activeKeys=[],availableKeys,highlightView='2D and 3D plan',onShow,onRetry,critique}:Props){
   const report=useMemo(()=>parseFindings(findings),[findings]);
   const [note,setNote]=useState<{report:unknown;text:string}>({report:null,text:''});
   const groups=useMemo(()=>report?groupFindings(report.findings):[],[report]);
@@ -55,12 +57,11 @@ export function ChecksReport({findings,loading=false,roomNames,activeKeys=[],onS
     <p className={styles.unavailable} role="status">{loading?'Loading the plan checks…':'Checks are not available for this version yet.'}</p>
     {!loading&&onRetry&&<Button type="button" variant="secondary" size="sm" onClick={onRetry}>Retry</Button>}
   </section>;
-  const StatusIcon=statusIcon[report.status],active=(finding:Finding)=>{const keys=refsToHighlights(finding);return keys.length>0&&keys.length===activeKeys.length&&keys.every(key=>activeKeys.includes(key));};
-  const show=(finding:Finding)=>{
-    const keys=refsToHighlights(finding),hide=active(finding);
+  const StatusIcon=statusIcon[report.status];
+  const show=(finding:Finding, keys:string[], hide:boolean)=>{
     onShow(hide?[]:keys);
-    const place=refsSummary(finding,roomNames);
-    setNote({report,text:hide?'Highlight removed from the plan.':`Showing in the 2D and 3D plan${place?`: ${place}`:''}. ${finding.message}`});
+    const place=keys.length===refsToHighlights(finding).length ? refsSummary(finding,roomNames) : '';
+    setNote({report,text:hide?'Highlight removed from the plan.':`Showing in the ${highlightView}${place?`: ${place}`:''}. ${finding.message}`});
   };
   return <section className={styles.report} aria-label="Plan checks">
     <header className={styles.header} data-status={report.status}>
@@ -72,7 +73,12 @@ export function ChecksReport({findings,loading=false,roomNames,activeKeys=[],onS
     {report.findings.length===0?<p className={styles.empty}>No problems found by the plan checks.</p>
       :groups.map(group=><div key={group.category} className={styles.group}>
         <h4>{group.label}<span>{group.findings.length}</span></h4>
-        <ul>{group.findings.map((finding,index)=><Row key={`${finding.code}:${index}`} finding={finding} roomNames={roomNames} active={active(finding)} onShow={show}/>)}</ul>
+        <ul>{group.findings.map((finding,index)=>{
+          const keys=refsToHighlights(finding).filter(key=>!availableKeys||availableKeys.has(key));
+          const active=keys.length>0&&keys.length===activeKeys.length&&keys.every(key=>activeKeys.includes(key));
+          return <Row key={`${finding.code}:${index}`} finding={finding} roomNames={roomNames}
+            keys={keys} active={active} onShow={()=>show(finding,keys,active)}/>;
+        })}</ul>
       </div>)}
     <DesignReview critique={critique}/>
     <p className={styles.sr} role="status" aria-live="polite">{note.report===report?note.text:''}</p>

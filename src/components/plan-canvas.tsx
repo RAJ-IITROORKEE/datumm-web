@@ -1,7 +1,9 @@
 'use client';
 import dynamic from 'next/dynamic';
 import {ArrowUp, Check, CircleHelp, Hand, MapPin, MessageSquarePlus, MessagesSquare, Minus, MousePointer2, PanelRight, Pencil, Plus, RotateCcw, Ruler, Settings2, Trash2, X} from 'lucide-react';
-import {type KeyboardEvent,type MouseEvent as ReactMouseEvent,type ReactNode,useCallback,useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
+import {type KeyboardEvent,type MouseEvent as ReactMouseEvent,type PointerEvent as ReactPointerEvent,type ReactNode,useCallback,useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
+import {WallChangeOverlay} from './wall-change-overlay';
+import type {WallResult} from '@/lib/wall-change.mjs';
 import {CanvasDock,DockButton,DockSep} from './canvas-dock';
 import {CanvasShortcutHelp} from './canvas-shortcut-help';
 import {CANVAS_NAVIGATION_HELP,canvasShortcutAction,canvasShortcutTip} from '@/lib/canvas-shortcuts.mjs';
@@ -9,14 +11,14 @@ import {formatLength,planSheet,pointInRoom,roomPoints,wallLength,wallPath,rectan
 import {fitViewport,panViewport,zoomViewport,boundViewport,fitContentSize} from '@/lib/plan-viewport.mjs';
 import styles from './plan-canvas.module.css';
 import {drawingExportName,safeDrawingSegment} from '@/lib/drawing-export-identity.mjs';
-import {exportPlanSheet,exportRaster,PlanDrawing} from './plan-drawing';
+import {exportPlanSheet,exportRaster,PlanDrawing,PlanHighlights} from './plan-drawing';
 import {createCanvasAnnotationStore,EMPTY_ANNOTATIONS,EMPTY_ANNOTATION_SNAPSHOT,validRoomAnchor,type AnnotationData,type AnnotationIdentity,type AnnotationDraft,type ViewportComment} from './plan-canvas-annotations';
 
 export {readCanvasAnnotations} from './plan-canvas-annotations';
 export type {ViewportComment} from './plan-canvas-annotations';
 
 const PlanThree=dynamic(()=>import('./plan-three').then(module=>module.PlanThree),{ssr:false,loading:()=> <p role="status">Loading 3D preview…</p>});
-export type PlanGraph={schemaVersion?:number;provenance?:{source?:string};site:{widthMm:number;depthMm:number};wallThicknessMm:number;wallHeightMm?:number;assumptions?:string[];spatialContext?:{northDegrees?:number|null};furnitureIntents?:{kind:string;rect:number[]}[];rooms:{key:string;name:string;kind?:string;areaMm2:number;rect:number[];boundary?:number[][]}[];walls?:{key:string;start:number[];end:number[];kind?:string;roomKeys?:string[];curve?:{kind:string;mid?:number[]}}[];openings?:{key:string;wallKey:string;kind:string;offsetMm:number;widthMm:number;heightMm:number;sillMm:number}[]};
+export type PlanGraph={level?:{key:string;name?:string};schemaVersion?:number;provenance?:{source?:string};site:{widthMm:number;depthMm:number};wallThicknessMm:number;wallHeightMm?:number;assumptions?:string[];spatialContext?:{northDegrees?:number|null};furnitureIntents?:{kind:string;rect:number[]}[];rooms:{key:string;name:string;kind?:string;areaMm2:number;rect:number[];boundary?:number[][]}[];walls?:{key:string;start:number[];end:number[];kind?:string;roomKeys?:string[];curve?:{kind:string;mid?:number[]}}[];openings?:{key:string;wallKey:string;kind:string;offsetMm:number;widthMm:number;heightMm:number;sillMm:number}[]};
 export type DrawingVersion={planId:string;version:number;fingerprint:string;svg:string;lineworkSvg?:string;graph:PlanGraph;/** Raw `datumm.findings.v1` from the plan-version response; parsed by `parseFindings`. */findings?:unknown};
 export type ReferenceSource={id?:string;sha256?:string;name:string;image:string;page?:number};
 export type ReferenceRecord={source:{id:string;sha256:string;name:string;page?:number;crop?:{x:number;y:number;width:number;height:number}};region:{x:number;y:number;width:number;height:number};observations:{elementKey:string;label:string;state:string}[];confirmed:boolean;stale:boolean};
@@ -33,7 +35,7 @@ export function formatViewportAnnotation(comment:ViewportComment,drawing:Drawing
  return `Viewport annotation: ${JSON.stringify({id:comment.id,number:comment.number,note:comment.text,roomKey:comment.roomKey,roomName:room?.name??comment.roomKey,anchorMm:{x:comment.x,y:comment.y},planId:drawing.planId,version:drawing.version,fingerprint:drawing.fingerprint,view,intent:'question'})}`;
 }
 
-export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwnerKey,viewStyle,onStyleChange,source,reference,highlights=[],onSelectElement,selectedElement,onAsk,onProperties,readOnly=false}:{drawing:DrawingVersion;label?:string;exportLabel?:string;exportOwnerKey?:string;viewStyle?:'presentation'|'linework';onStyleChange?:(view:'presentation'|'linework')=>void;source?:ReferenceSource;reference?:ReferenceRecord;highlights?:string[];onSelectElement?:(key:string)=>void;selectedElement?:string;onAsk?:(text:string)=>void;onProperties?:()=>void;voiceControl?:ReactNode|((onTranscript:(text:string)=>void)=>ReactNode);canvasInputEnabled?:boolean;persistentProperties?:boolean;readOnly?:boolean}){
+export function PlanCanvas({drawing,wallChange,onBeginSharedWallDrag,label='Selected plan',exportLabel,exportOwnerKey,viewStyle,onStyleChange,source,reference,highlights=[],onSelectElement,selectedElement,onAsk,onProperties,readOnly=false}:{drawing:DrawingVersion;onBeginSharedWallDrag?:(wallKey:string)=>((offsetMm:number)=>void)|null;wallChange?:{wallKey:string;working:boolean;result?:WallResult};label?:string;exportLabel?:string;exportOwnerKey?:string;viewStyle?:'presentation'|'linework';onStyleChange?:(view:'presentation'|'linework')=>void;source?:ReferenceSource;reference?:ReferenceRecord;highlights?:string[];onSelectElement?:(key:string)=>void;selectedElement?:string;onAsk?:(text:string)=>void;onProperties?:()=>void;voiceControl?:ReactNode|((onTranscript:(text:string)=>void)=>ReactNode);canvasInputEnabled?:boolean;persistentProperties?:boolean;readOnly?:boolean}){
  const id=useId(),identity={planId:drawing.planId,version:drawing.version,fingerprint:drawing.fingerprint};
  const firstRoom=drawing.graph.rooms.find(row=>row.key===selectedElement)?.key??(!selectedElement?drawing.graph.rooms[0]?.key??'':'');
  const storageKey=`datumm.plan-canvas.annotations.v1:${encodeURIComponent(drawing.planId)}:${drawing.version}:${drawing.fingerprint}`;
@@ -49,16 +51,28 @@ export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwne
  const [tool,setTool]=useState<CanvasTool>('select'),[commentPanel,setCommentPanel]=useState<CommentPanel>('closed'),[activeCommentId,setActiveCommentId]=useState(''),[statusMessage,setStatusMessage]=useState('');
  const [picked,setPicked]=useState(''),[measure,setMeasure]=useState<number[][]>([]),[cutMm,setCutMm]=useState(0),[frameSize,setFrameSize]=useState({width:0,height:0});
  const frame=useRef<HTMLDivElement>(null),drag=useRef(new Map<number,{x:number;y:number;startX:number;startY:number}>()),moved=useRef(false),commentInput=useRef<HTMLTextAreaElement>(null),commentDialog=useRef<HTMLElement>(null),displayRef=useRef<HTMLDivElement>(null),displayButton=useRef<HTMLButtonElement>(null),previousIdentity=useRef(storageKey),sheet=useRef<SVGSVGElement>(null),capture=useRef<(()=>HTMLCanvasElement)|null>(null),commentReturn=useRef<HTMLElement|SVGElement|null>(null);
+ const wallGhost=useRef<SVGGElement>(null);
+ const wallDrag=useRef<{pointerId:number;axis:'x'|'y';start:DOMPoint;inverse:DOMMatrix;pixelsPerMm:number;
+  commit:(offsetMm:number)=>void;identity:string}|null>(null);
+ const cancelWallDrag=useCallback(()=>{
+  wallDrag.current=null;
+  wallGhost.current?.setAttribute('visibility','hidden');
+ },[]);
+ const interruptWallDrag=useCallback(()=>{
+  if(wallDrag.current){cancelWallDrag();drag.current.clear();moved.current=true;}
+ },[cancelWallDrag]);
  const exportKey=JSON.stringify([storageKey,exportOwnerKey??'']);
  const exportScope=useRef({key:exportKey,epoch:0,mounted:true});
  if(exportScope.current.key!==exportKey){exportScope.current.key=exportKey;exportScope.current.epoch++;}
  useEffect(()=>{exportScope.current.mounted=true;return()=>{exportScope.current.mounted=false;exportScope.current.epoch++;};},[]);
- const fit=()=>{if(tab==='3d'){setFitRequest(value=>value+1);return;}setViewport(fitViewport());};
+ const fit=()=>{interruptWallDrag();if(tab==='3d'){setFitRequest(value=>value+1);return;}setViewport(fitViewport());};
  const selected=drawing.graph.rooms.find(r=>r.key===room),selectedComment=annotations.comments.find(comment=>comment.id===activeCommentId),draft=annotations.draft;
  const clearDimensions=selected?rectangularClearDimensions(selected,drawing.graph.wallThicknessMm):null;
  const clearWidth=selected?clearDimensions?.widthMm:drawing.graph.site.widthMm;
  const clearDepth=selected?clearDimensions?.depthMm:drawing.graph.site.depthMm;
  const activeTool=readOnly&&tool==='comment'||tab==='3d'&&tool==='measure'?'select':tool;
+ const canDragWalls=Boolean(onBeginSharedWallDrag&&!readOnly&&surface==='drafting'&&tab==='2d');
+ const dragHelp=canDragWalls?'Drag a shared wall to preview a move. Press Escape to cancel. For a keyboard preview, choose a wall in Geometry properties and enter the distance and direction in Plan chat.':undefined;
  const {bounds,unit}=planSheet(drawing.graph),viewSize=fitContentSize(frameSize,bounds),wallHeight=drawing.graph.wallHeightMm??3000;
  const pickedOpening=drawing.graph.openings?.find(row=>row.key===picked),pickedWall=pickedOpening?undefined:drawing.graph.walls?.find(row=>row.key===picked);
  const can3d=Boolean(drawing.graph.walls?.length&&drawing.graph.openings&&drawing.graph.wallHeightMm);
@@ -79,20 +93,29 @@ export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwne
   previousIdentity.current=storageKey;setRoom('');setPicked('');setMeasure([]);setTool('select');setCommentPanel('closed');setActiveCommentId('');setViewport(fitViewport());setSurface('drafting');setTab('2d');setThreeIdentity('');setCutMm(0);setDisplayOpen(false);setHelpOpen(false);setToolNote('');setStatusMessage('');drag.current.clear();commentReturn.current=null;
  },[storageKey]);
  useEffect(()=>{
-  if(selectedElement&&drawing.graph.rooms.some(row=>row.key===selectedElement)){setRoom(selectedElement);return;}
+  if(selectedElement&&drawing.graph.rooms.some(row=>row.key===selectedElement)){setPicked('');setRoom(selectedElement);return;}
+  if(selectedElement&&[...(drawing.graph.walls??[]),...(drawing.graph.openings??[])].some(row=>row.key===selectedElement)){setPicked(selectedElement);setRoom('');return;}
   const fallback=!selectedElement?drawing.graph.rooms[0]:undefined;
   if(fallback){setRoom(fallback.key);onSelectElement?.(fallback.key);}
  },[selectedElement,drawing.graph.rooms,onSelectElement]);
  useEffect(()=>{
   const element=frame.current;if(!element)return;
-  const observer=new ResizeObserver(entries=>{const rect=entries[0]?.contentRect;if(rect&&rect.width>0&&rect.height>0)setFrameSize({width:rect.width,height:rect.height});});
+  let priorWidth=0,priorHeight=0;
+  const observer=new ResizeObserver(entries=>{
+   const rect=entries[0]?.contentRect;
+   if(!rect||rect.width===priorWidth&&rect.height===priorHeight)return;
+   priorWidth=rect.width;priorHeight=rect.height;
+   interruptWallDrag();
+   if(rect.width>0&&rect.height>0)setFrameSize({width:rect.width,height:rect.height});
+  });
   observer.observe(element);return()=>observer.disconnect();
- },[tab]);
+ },[tab,interruptWallDrag]);
  useEffect(()=>{setViewport(value=>boundViewport(value,fitContentSize(frameSize,bounds)));},[frameSize,bounds[2],bounds[3]]);
- useEffect(()=>{drag.current.clear();},[tab]);
+ useEffect(()=>{drag.current.clear();cancelWallDrag();},[storageKey,tab,surface,activeTool,readOnly,Boolean(onBeginSharedWallDrag),cancelWallDrag]);
+
  useEffect(()=>{
   const element=frame.current;if(!element?.addEventListener)return;
-  const wheel=(event:WheelEvent)=>{event.preventDefault();const rect=element.getBoundingClientRect();setViewport(value=>zoomViewport(value,value.zoom*Math.exp(-event.deltaY*.0015),{x:event.clientX-rect.left,y:event.clientY-rect.top},fitContentSize({width:rect.width,height:rect.height},bounds)));};
+  const wheel=(event:WheelEvent)=>{event.preventDefault();if(wallDrag.current)return;const rect=element.getBoundingClientRect();setViewport(value=>zoomViewport(value,value.zoom*Math.exp(-event.deltaY*.0015),{x:event.clientX-rect.left,y:event.clientY-rect.top},fitContentSize({width:rect.width,height:rect.height},bounds)));};
   element.addEventListener('wheel',wheel,{passive:false});return()=>element.removeEventListener('wheel',wheel);
  },[tab,bounds[2],bounds[3]]);
  useEffect(()=>{
@@ -148,11 +171,15 @@ export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwne
  const startMeasure=()=>{if(tab==='3d'){setToolNote('Measure is available in the 2D view.');return;}setMeasure([]);pickTool('measure');};
  const startCommentTool=()=>{if(readOnly||!annotationsReady)return;pickTool(tool==='comment'?'select':'comment');if(draft)setCommentPanel('draft');};
  const selectView=(next:'2d'|'3d')=>{if(next==='3d'){if(!can3d)return;setThreeIdentity(storageKey);}setTab(next);setToolNote(next==='3d'?'3D cutaway view.':'2D floor plan view.');};
- const zoomBy=(delta:number)=>tab==='3d'?setZoomRequest(value=>({id:(value?.id??0)+1,delta})):setViewport(value=>zoomViewport(value,value.zoom+delta,{x:frameSize.width/2,y:frameSize.height/2},viewSize));
+ const zoomBy=(delta:number)=>{interruptWallDrag();return tab==='3d'?setZoomRequest(value=>({id:(value?.id??0)+1,delta})):setViewport(value=>zoomViewport(value,value.zoom+delta,{x:frameSize.width/2,y:frameSize.height/2},viewSize));};
  // Shortcuts act only inside this region; the help dialog is portalled, so its keys must not reach here.
  const shortcutKey=(event:KeyboardEvent<HTMLDivElement>)=>{
   if(!event.currentTarget.contains(event.target as Node))return;
+  if(wallDrag.current&&event.key==='Escape'){
+   event.preventDefault();interruptWallDrag();return;
+  }
   const action=canvasShortcutAction(event);if(!action)return;
+  interruptWallDrag();
   if(action==='closeHelp'){setHelpOpen(false);return;}
   event.preventDefault();
   if(action==='select'||action==='pan')pickTool(action);
@@ -203,6 +230,37 @@ export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwne
    if(isCurrent())setStatusMessage(`View exported as ${format.toUpperCase()}.`);
   }catch{if(isCurrent())setStatusMessage('Could not export this view.');}
  };
+ const beginWallDrag=(event:ReactPointerEvent<HTMLDivElement>)=>{
+  if(!canDragWalls||!onBeginSharedWallDrag||activeTool!=='select'||event.button!==0||drag.current.size)return false;
+  const target=(event.target as Element).closest('[data-wall-key]');
+  const wall=target&&drawing.graph.walls?.find(row=>row.key===target.getAttribute('data-wall-key'));
+  if(!wall||wall.roomKeys?.length!==2||wall.curve?.kind==='arc')return false;
+  const vertical=wall.start[0]===wall.end[0],horizontal=wall.start[1]===wall.end[1];
+  const matrix=sheet.current?.getScreenCTM();
+  if(vertical===horizontal||!matrix)return false;
+  const inverse=matrix.inverse(),start=new DOMPoint(event.clientX,event.clientY).matrixTransform(inverse);
+  if(!Number.isFinite(start.x)||!Number.isFinite(start.y))return false;
+  const commit=onBeginSharedWallDrag(wall.key);
+  if(!commit)return false;
+  const scaleX=Math.hypot(matrix.a,matrix.b),scaleY=Math.hypot(matrix.c,matrix.d);
+  wallDrag.current={pixelsPerMm:vertical?scaleX:scaleY,pointerId:event.pointerId,axis:vertical?'x':'y',start,inverse,commit,identity:storageKey};
+  const ghost=wallGhost.current,label=ghost?.querySelector('text');
+  ghost?.querySelector('path')?.setAttribute('d',wallPath(wall,drawing.graph.site.depthMm));
+  label?.setAttribute('x',String(start.x+8/scaleX));
+  label?.setAttribute('y',String(start.y-10/scaleY));
+  label?.setAttribute('font-size',String(14/scaleY));
+  // Capture on the wall so an ordinary click still reaches the drawing's selection handler.
+  target.setPointerCapture(event.pointerId);
+  event.currentTarget.focus({preventScroll:true});
+  return true;
+ };
+ const wallOffset=(event:ReactPointerEvent<HTMLDivElement>,gesture:NonNullable<typeof wallDrag.current>)=>{
+  const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(gesture.inverse);
+  const delta=gesture.axis==='x'?point.x-gesture.start.x:gesture.start.y-point.y;
+  // A two-pixel dead zone leaves small model offsets reachable even at fit zoom.
+  if(!moved.current&&Math.abs(delta)*gesture.pixelsPerMm<2)return 0;
+  return Math.sign(delta)*Math.round(Math.abs(delta)/100)*100;
+ };
  const handleCanvasClick=(event:ReactMouseEvent<SVGSVGElement>)=>{
   const matrix=event.currentTarget.getScreenCTM();
   if(moved.current||activeTool==='pan'||!matrix)return;
@@ -228,11 +286,20 @@ export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwne
   <div className={styles.tabs}>
    {tab==='2d'&&<div className={`${styles.displayOptions} ${styles.surfaceControls}`} role="group" aria-label="2D surface"><button type="button" aria-pressed={surface==='drafting'} onClick={()=>setSurface('drafting')}>Working</button><button type="button" aria-pressed={surface==='sheet'} onClick={()=>setSurface('sheet')}>Sheet</button></div>}
    {onAsk&&<button type="button" className={styles.addContextButton} onClick={addViewContext} aria-label={`Add ${picked?'current view':selected?.name??'current view'} version ${drawing.version} to message`} title={`Add ${picked?'this view':selected?.name??'this view'} · Version ${drawing.version} to message`}><ArrowUp size={14}/><span>Add {picked?'view':selected?'selection':'view'} to message</span></button>}
+   {drawing.graph.level&&<details className={styles.selectionProperties} data-room-schedule={drawing.fingerprint}>
+    <summary aria-label={'Room schedule, Version '+drawing.version}>Room schedule</summary>
+    <section aria-label={'Room schedule, Version '+drawing.version}><strong>Room schedule · Version {drawing.version}</strong>
+      <small>Area including walls · {drawing.graph.level.name??drawing.graph.level.key}</small>
+      <dl>{drawing.graph.rooms.map(row=><div key={row.key}><dt>{row.name}</dt><dd>{(row.areaMm2/1e6).toLocaleString(undefined,{maximumFractionDigits:4})} m²</dd></div>)}</dl>
+    </section>
+   </details>}
    <details className={styles.selectionProperties} onKeyDown={event=>{if(event.currentTarget.open&&event.key==='Escape'&&!event.defaultPrevented&&(event.target as HTMLElement).tagName!=='SELECT'){event.preventDefault();event.stopPropagation();event.currentTarget.open=false;event.currentTarget.querySelector('summary')?.focus();}}}>
     <summary aria-label="Geometry properties" title="Geometry properties"><PanelRight size={14} aria-hidden="true"/><span>Properties</span></summary>
     <section aria-label="Selected geometry properties">
       <strong>{pickedName||selected?.name||'Plan geometry'}</strong>
       <label>Room<select aria-label="Select room to inspect" value={room} onChange={event=>choose(event.target.value)}>{drawing.graph.rooms.map(row=><option key={row.key} value={row.key}>{row.name}</option>)}</select></label>
+      {onSelectElement&&Boolean(drawing.graph.walls?.length)&&<label>Wall<select aria-label="Select wall to inspect" value={pickedWall?.key??''} onChange={event=>{const key=event.target.value;setPicked(key);setRoom('');onSelectElement(key);}}>
+        <option value="">Choose a wall</option>{drawing.graph.walls?.map(wall=><option key={wall.key} value={wall.key}>{wall.roomKeys?.map(key=>drawing.graph.rooms.find(room=>room.key===key)?.name).filter(Boolean).join(' / ')||'Wall'} · {wall.key}</option>)}</select></label>}
       <dl>{metrics.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
       <small>Proposed geometry · millimetres · Version {drawing.version}</small>
       <details className={styles.geometrySource}><summary>Exact details</summary><small>Plan ID: {drawing.planId}<br/>Version: {drawing.version}<br/>Fingerprint: {drawing.fingerprint}</small></details>
@@ -245,21 +312,60 @@ export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwne
     {can3d&&threeIdentity===storageKey&&<div className={styles.viewSurface} hidden={tab!=='3d'}><PlanThree graph={drawing.graph} fingerprint={drawing.fingerprint} room={room} highlights={highlights} onSelect={choose} onSelectElement={element=>{if(element.kind!=='room'){setPicked(element.key);onSelectElement?.(element.key);}}} displayStyle={displayStyle} cutMm={cutMm} captureRef={capture} onDisplayStyleChange={setDisplayStyle} showGrid={showGrid} onShowGridChange={setShowGrid} showLabels={showLabels} onShowLabelsChange={setShowLabels} tool={activeTool==='measure'?'select':activeTool} fitRequest={fitRequest} zoomRequest={zoomRequest} comments={annotationsReady?annotations.comments:[]} selectedCommentId={activeCommentId||undefined} onSelectComment={commentId=>{const comment=annotations.comments.find(row=>row.id===commentId);if(comment)openComment(comment);}} onAddComment={addCommentAt}/></div>}
     <div className={styles.viewSurface} hidden={tab!=='2d'}>
      <div className={`${styles.drawingFrame} ${showGrid?styles.grid:''}`} ref={frame} tabIndex={0} role="region" aria-label="Plan drawing" aria-describedby={`${id}-navigation-help`} data-tool={activeTool} data-surface={surface}
-     onKeyDown={event=>{if(event.target!==event.currentTarget)return;const directions:Record<string,[number,number]>={ArrowLeft:[80,0],ArrowRight:[-80,0],ArrowUp:[0,80],ArrowDown:[0,-80]};if(directions[event.key]){event.preventDefault();const [x,y]=directions[event.key];setViewport(value=>panViewport(value,x,y,viewSize));}else if(['+','=','-','0'].includes(event.key)){event.preventDefault();if(event.key==='0')fit();else zoomBy(event.key==='-'?-.25:.25);}}}
-     onPointerDown={event=>{if(drag.current.size===0)moved.current=false;if(event.pointerType!=='touch'&&event.button!==1&&(event.button!==0||activeTool!=='pan'))return;drag.current.set(event.pointerId,{x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY});if(drag.current.size>1)moved.current=true;if(event.button===1)event.preventDefault();}}
-     onPointerMove={event=>{const old=drag.current.get(event.pointerId);if(!old)return;const before=[...drag.current.values()];drag.current.set(event.pointerId,{...old,x:event.clientX,y:event.clientY});const after=[...drag.current.values()];if(!moved.current&&before.length<2&&Math.hypot(event.clientX-old.startX,event.clientY-old.startY)<=4)return;moved.current=true;if(!event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.setPointerCapture(event.pointerId);if(before.length>=2&&after.length>=2){const a=before[0],b=before[1],c=after[0],d=after[1],oldDistance=Math.hypot(a.x-b.x,a.y-b.y),newDistance=Math.hypot(c.x-d.x,c.y-d.y);const rect=event.currentTarget.getBoundingClientRect(),oldMid={x:(a.x+b.x)/2-rect.left,y:(a.y+b.y)/2-rect.top},newMid={x:(c.x+d.x)/2-rect.left,y:(c.y+d.y)/2-rect.top},size=fitContentSize({width:rect.width,height:rect.height},bounds);if(oldDistance>0)setViewport(value=>panViewport(zoomViewport(value,value.zoom*newDistance/oldDistance,oldMid,size),newMid.x-oldMid.x,newMid.y-oldMid.y,size));}else setViewport(value=>panViewport(value,event.clientX-old.x,event.clientY-old.y,viewSize));}}
-     onPointerUp={event=>{drag.current.delete(event.pointerId);if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);}} onPointerCancel={()=>{drag.current.clear();moved.current=true;}} onLostPointerCapture={event=>{if(drag.current.has(event.pointerId)){drag.current.clear();moved.current=true;}}}>
+     onKeyDown={event=>{if(event.target!==event.currentTarget)return;const directions:Record<string,[number,number]>={ArrowLeft:[80,0],ArrowRight:[-80,0],ArrowUp:[0,80],ArrowDown:[0,-80]};if(directions[event.key]){interruptWallDrag();event.preventDefault();const [x,y]=directions[event.key];setViewport(value=>panViewport(value,x,y,viewSize));}else if(['+','=','-','0'].includes(event.key)){event.preventDefault();if(event.key==='0')fit();else zoomBy(event.key==='-'?-.25:.25);}}}
+     onPointerDown={event=>{
+      if(drag.current.size===0)moved.current=false;
+      if(wallDrag.current&&event.pointerType==='touch')cancelWallDrag();
+      const wallStarted=beginWallDrag(event);
+      if(!wallStarted&&event.pointerType!=='touch'&&event.button!==1&&(event.button!==0||activeTool!=='pan'))return;drag.current.set(event.pointerId,{x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY});if(drag.current.size>1)moved.current=true;if(event.button===1)event.preventDefault();}}
+     onPointerMove={event=>{const old=drag.current.get(event.pointerId);if(!old)return;
+      const gesture=wallDrag.current;
+      if(gesture?.pointerId===event.pointerId){
+       const offset=wallOffset(event,gesture);
+       if(offset)moved.current=true;
+       drag.current.set(event.pointerId,{...old,x:event.clientX,y:event.clientY});
+       const ghost=wallGhost.current,label=ghost?.querySelector('text');
+       ghost?.setAttribute('visibility',offset?'visible':'hidden');
+       ghost?.setAttribute('transform',gesture.axis==='x'?`translate(${offset} 0)`:`translate(0 ${-offset})`);
+       if(label)label.textContent=`${offset>0?'+':''}${offset} mm`;
+       return;
+      }
+      const before=[...drag.current.values()];drag.current.set(event.pointerId,{...old,x:event.clientX,y:event.clientY});const after=[...drag.current.values()];if(!moved.current&&before.length<2&&Math.hypot(event.clientX-old.startX,event.clientY-old.startY)<=4)return;moved.current=true;if(!event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.setPointerCapture(event.pointerId);if(before.length>=2&&after.length>=2){const a=before[0],b=before[1],c=after[0],d=after[1],oldDistance=Math.hypot(a.x-b.x,a.y-b.y),newDistance=Math.hypot(c.x-d.x,c.y-d.y);const rect=event.currentTarget.getBoundingClientRect(),oldMid={x:(a.x+b.x)/2-rect.left,y:(a.y+b.y)/2-rect.top},newMid={x:(c.x+d.x)/2-rect.left,y:(c.y+d.y)/2-rect.top},size=fitContentSize({width:rect.width,height:rect.height},bounds);if(oldDistance>0)setViewport(value=>panViewport(zoomViewport(value,value.zoom*newDistance/oldDistance,oldMid,size),newMid.x-oldMid.x,newMid.y-oldMid.y,size));}else setViewport(value=>panViewport(value,event.clientX-old.x,event.clientY-old.y,viewSize));}}
+     onPointerUp={event=>{
+      const gesture=wallDrag.current;
+      if(gesture?.pointerId===event.pointerId){
+       const offset=wallOffset(event,gesture);
+       cancelWallDrag();
+       if(offset&&gesture.identity===storageKey&&onBeginSharedWallDrag&&!readOnly){
+        moved.current=true;gesture.commit(offset);
+       }
+      }
+      drag.current.delete(event.pointerId);
+      if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);
+     }} onPointerCancel={()=>{cancelWallDrag();drag.current.clear();moved.current=true;}} onLostPointerCapture={event=>{
+      const transferredToFrame=event.target&&event.target!==event.currentTarget&&event.currentTarget.hasPointerCapture(event.pointerId);
+      if(drag.current.has(event.pointerId)&&!transferredToFrame){
+       cancelWallDrag();drag.current.clear();moved.current=true;
+      }
+     }}>
      <div className={styles.drawingLayers} style={{transform:`translate(${viewport.x}px, ${viewport.y}px) scale(${zoom})`}}>
       {source&&overlay&&(registered?<svg className={styles.sourceOverlay} viewBox={bounds.join(' ')} role="img" aria-label={`Registered reference ${source.name}`} style={{opacity}}><image href={source.image} x={-reference!.region.x*drawing.graph.site.widthMm/reference!.region.width} y={-reference!.region.y*drawing.graph.site.depthMm/reference!.region.height} width={drawing.graph.site.widthMm/reference!.region.width} height={drawing.graph.site.depthMm/reference!.region.height} preserveAspectRatio="none"/></svg>:<img className={styles.sourceOverlay} src={source.image} alt={`Reference ${source.name}`} style={{opacity}}/>)}
       {selected&&!picked&&<svg className={styles.highlightOverlay} viewBox={bounds.join(' ')} aria-hidden="true">{clearDimensions?<rect x={selected.rect[0]+drawing.graph.wallThicknessMm/2} y={drawing.graph.site.depthMm-selected.rect[3]+drawing.graph.wallThicknessMm/2} width={clearWidth} height={clearDepth} className={styles.roomHighlight}/>:<polygon points={roomPoints(selected).map(([x,y])=>`${x},${drawing.graph.site.depthMm-y}`).join(' ')} className={styles.roomHighlight}/>}</svg>}
-      {highlights.length>0&&<svg className={styles.highlightOverlay} viewBox={bounds.join(' ')} aria-label="Walkthrough geometry highlights" role="img">{drawing.graph.rooms.filter(row=>highlights.includes(row.key)).map(row=><polygon key={row.key} points={roomPoints(row).map(([x,y])=>`${x},${drawing.graph.site.depthMm-y}`).join(' ')} fill="color-mix(in srgb, var(--pd-accent) 20%, transparent)" stroke="var(--pd-accent)" strokeWidth={70}/>)}{(drawing.graph.walls??[]).filter(row=>highlights.includes(row.key)||(drawing.graph.openings??[]).some(opening=>highlights.includes(opening.key)&&opening.wallKey===row.key)).map(row=><path key={row.key} d={wallPath(row,drawing.graph.site.depthMm)} fill="none" stroke="var(--pd-accent)" strokeWidth={100}/>)}{highlights.includes('site')&&<rect x={0} y={0} width={drawing.graph.site.widthMm} height={drawing.graph.site.depthMm} fill="none" stroke="var(--pd-accent)" strokeWidth={100}/>}</svg>}
+      {highlights.length>0&&<svg className={styles.highlightOverlay} viewBox={bounds.join(' ')} aria-label="Walkthrough geometry highlights" role="img"><PlanHighlights graph={drawing.graph} keys={highlights}/></svg>}
       <PlanDrawing svgRef={sheet} surface={surface} className={styles.planImage} graph={drawing.graph} sheetTitle={`${exportLabel??'Saved drawing'} · Version ${drawing.version}`} sheetPlanId={safeDrawingSegment(drawing.planId,'unknown')} mode={view==='linework'?'hidden':'presentation'} picked={picked} label={`${label} version ${drawing.version}. Exact ${drawing.graph.site.widthMm} × ${drawing.graph.site.depthMm} mm footprint; dimensions in millimetres.`} onClick={handleCanvasClick}>
        {measure.length>0&&<g className="pd-picked">{measure.map((point,index)=><circle key={index} className="pd-med" cx={point[0]} cy={drawing.graph.site.depthMm-point[1]} r={unit*.2}/>)}{measure.length===2&&<><path className="pd-med" d={`M ${measure[0][0]} ${drawing.graph.site.depthMm-measure[0][1]} L ${measure[1][0]} ${drawing.graph.site.depthMm-measure[1][1]}`}/><text className="pd-measure" strokeWidth={unit*.3} x={(measure[0][0]+measure[1][0])/2} y={drawing.graph.site.depthMm-(measure[0][1]+measure[1][1])/2-unit*.4} fontSize={unit*.75} fontWeight={600} textAnchor="middle">{formatLength(measured)}</text></>}</g>}
       </PlanDrawing>
+      {canDragWalls&&<svg className={styles.highlightOverlay} viewBox={bounds.join(' ')} aria-hidden="true">
+       <g ref={wallGhost} visibility="hidden" data-wall-drag-preview="">
+        <path fill="none" stroke="var(--pd-accent)" strokeWidth={2} vectorEffect="non-scaling-stroke"/>
+        <text fill="var(--pd-accent)" stroke="var(--pd-paper)" strokeWidth={4} vectorEffect="non-scaling-stroke" paintOrder="stroke"/>
+       </g>
+      </svg>}
+      {wallChange&&<svg className={styles.highlightOverlay} viewBox={bounds.join(' ')} aria-label="Selected wall operation" role="group"><WallChangeOverlay graph={drawing.graph} {...wallChange}/></svg>}
       <svg className={styles.annotationLayer} viewBox={bounds.join(' ')} role="group" aria-label="Room comments">{annotationsReady&&openComments.map(comment=>{const commentRoom=drawing.graph.rooms.find(row=>row.key===comment.roomKey);return <g key={comment.id} className={`${styles.commentPin} ${comment.id===activeCommentId?styles.selectedPin:''}`} transform={`translate(${comment.x} ${drawing.graph.site.depthMm-comment.y})`} role="button" tabIndex={0} aria-label={`Comment ${comment.number} in ${commentRoom?.name??'room'}: ${comment.text}`} onClick={event=>{event.stopPropagation();if(moved.current&&event.detail!==0)return;openComment(comment);}} onKeyDown={event=>commentKey(event,comment)}><circle r="240"/><text textAnchor="middle" dy=".35em">{comment.number}</text></g>;})}</svg>
      </div>
-     <div className={styles.viewCaption}><span>{tab==='2d'?'2D':'3D'} · {view==='linework'?'Hidden line':'Presentation'}</span><strong>{label}</strong><small>Proposed geometry · Version {drawing.version}</small></div>
-     <p id={`${id}-navigation-help`} className={styles.srOnly}>{CANVAS_NAVIGATION_HELP}</p>
+     <div className={styles.viewCaption}><span>{tab==='2d'?'2D':'3D'} · {view==='linework'?'Hidden line':'Presentation'}</span><strong>{label}</strong><small>{drawing.graph.level?.name??drawing.graph.level?.key??'Proposed geometry'} · Version {drawing.version}</small></div>
+     <p id={`${id}-navigation-help`} className={styles.srOnly}>{CANVAS_NAVIGATION_HELP}{dragHelp&&' '+dragHelp}</p>
     </div>
    </div>
    <div className={styles.dockRail} data-view={tab}><div className={styles.dockAnchor}>
@@ -287,7 +393,7 @@ export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwne
      <p>{tab==='2d'?'White sheet includes any current measurement. Local comments and source or highlight overlays are not included.':'Captures the current 3D view. Local comment pins are not included.'}</p>
     </section>}
    </div></div>
-   <CanvasShortcutHelp open={helpOpen} onOpenChange={setHelpOpen}/>
+   <CanvasShortcutHelp dragHelp={dragHelp} open={helpOpen} onOpenChange={setHelpOpen}/>
    <span className={styles.srOnly} role="status" aria-live="polite">{toolNote}</span>
      {commentPanel!=='closed'&&<section ref={commentDialog} tabIndex={-1} className={styles.commentPopover} role="dialog" aria-label={commentPanel==='list'?'All plan comments':'Room comment'} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeComments();}}}>
       <div className={styles.commentTop}><strong>{commentPanel==='list'?'Comments':commentPanel==='draft'?(draft?.commentId?`Edit comment #${savedComment?.number??''}`:'New comment'):`Comment #${displayedComment?.number??''}`}</strong>{commentPanel==='list'&&<span className={styles.commentTotal}>{annotations.comments.length}</span>}<button type="button" aria-label="Close comment panel" title="Close" onClick={closeComments}><X size={14}/></button></div>
@@ -315,7 +421,7 @@ export function PlanCanvas({drawing,label='Selected plan',exportLabel,exportOwne
      {statusMessage&&<span className={styles.srOnly} role="status" aria-live="polite">{statusMessage}</span>}
   </div>
    {source&&<div className={`plan-source-controls ${styles.sourceControls}`}><label><input type="checkbox" checked={overlay} onChange={event=>setOverlay(event.target.checked)}/>Reference overlay: {source.name}{source.page?` · page ${source.page}`:''}</label>{overlay&&<label>Opacity<input type="range" min={0} max={1} step={.05} value={opacity} onChange={event=>setOpacity(Number(event.target.value))} aria-label="Reference overlay opacity"/></label>}<small>{registered?`Source footprint registered to this exact graph; dimensions ${reference!.confirmed?'confirmed by you':'unconfirmed, review required'}. This is a proposed reconstruction.`:reference?'Source is stale or differs from this reconstruction. Choose its exact source before reviewing registration.':'Visual comparison only. Source scale and position are not registered to plan coordinates; this does not verify reconstruction.'}</small></div>}
-  <div className={styles.canvasStatus}><span><MousePointer2 size={12} aria-hidden="true"/><span>{activeTool==='measure'?(measured?`Measured ${formatLength(measured)}`:measure.length?'Click the second point':'Click two points to measure'):pickedName?`${pickedName} selected`:selected?`${selected.name} selected`:'Select a room, wall or opening to inspect it'}</span></span><span>{drawing.graph.site.widthMm.toLocaleString()} × {drawing.graph.site.depthMm.toLocaleString()} mm · Version {drawing.version}</span></div>
+  <div className={styles.canvasStatus}><span><MousePointer2 size={12} aria-hidden="true"/><span>{activeTool==='measure'?(measured?`Measured ${formatLength(measured)}`:measure.length?'Click the second point':'Click two points to measure'):pickedName?`${pickedName} selected`:selected?`${selected.name} selected`:'Select a room, wall or opening to inspect it'}{canDragWalls&&activeTool==='select'?' · Drag a shared wall to preview a move':''}</span></span><span>{drawing.graph.site.widthMm.toLocaleString()} × {drawing.graph.site.depthMm.toLocaleString()} mm · Version {drawing.version}</span></div>
  </section>;
 }
 

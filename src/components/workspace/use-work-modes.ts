@@ -19,7 +19,11 @@ export function useWorkModes({scopeKey, run, section, previewActive}: {
   // An opened answer or saved report is shown in the work area, which is Design.
   useEffect(() => { if (previewActive) setMode('design'); }, [previewActive, setMode]);
   const taskId = run?.id ?? null;
-  const version = reviewVersionOf({planVersion: run?.currentPlanRef?.version, proposalHash: run?.data.proposal?.approvalHash});
+  const plan = run?.currentPlanRef;
+  const version = reviewVersionOf({
+    planId: plan?.planId, planVersion: plan?.version, fingerprint: plan?.fingerprint,
+    proposalHash: run?.data.proposal?.approvalHash,
+  });
   const opened = useSyncExternalStore(subscribeReviewOpened, () => reviewOpened(taskId, version), () => false);
   return {mode, setMode, taskId, version, reviewLocked: !opened, drawerOpen: workStateFromSection(section).drawer !== null};
 }

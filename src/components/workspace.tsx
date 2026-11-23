@@ -1066,6 +1066,10 @@ function WorkspacePanels({w, reportSelection, setReportSelection, reportTrigger,
               <PlanCanvas
                 key={`${activeDrawing.planId}:${activeDrawing.version}:${activeDrawing.fingerprint}`}
                 drawing={activeDrawing}
+                wallChange={w.wallOverlay}
+                onBeginSharedWallDrag={!settingsOpen&&studioView==='workspace'&&(canvasOpen||
+                  modes.mode==='design'&&preview.kind==='drawing'&&(w.effectiveLayout.split?workAreaOpen:workspacePane==='drawing'))
+                  ?w.beginSharedWallDrag:undefined}
                 exportOwnerKey={JSON.stringify([scope.key,scope.epoch])}
                 exportLabel={w.drawingCurrent ? exactConceptName(activeDrawing, scopedRun?.data.agent_design?.candidates) : undefined}
                 viewStyle={w.drawingStyle}
@@ -1097,7 +1101,7 @@ function WorkspacePanels({w, reportSelection, setReportSelection, reportTrigger,
               <div className="studio-preview-output" hidden={!report} inert={!report}>{report&&scope.taskId&&<ReviewReportPanel key={JSON.stringify([scope.key,scope.epoch,report.openId])} scope={scope} taskId={scope.taskId} openId={report.openId} cited={report.revision} taskVersion={run?.taskVersion} taskStatus={run?.status} currentPlan={run?.currentPlanRef} onReport={onReport} onClose={closeReport}/>}</div>
             </>,
             properties: <DesignSidePanel tab={designSideTab} onTab={setDesignSideTab} status={planChecks?.status} details={<><BriefChips run={run}/>{activeDrawing?<StudioProperties drawing={activeDrawing} selected={selectedDesignElement} onSelect={setSelectedDesignElement} onRequest={askFromCanvas} onReview={!hasRenderablePlan||(run?.mode??mode)==='ask'?undefined:()=>actions.focusReview('[aria-label="Validated design preview"]')}/>:<div className="inspector-body"><h3>{w.contextTitle}</h3><p>{w.contextView}</p>{!selectedDevice?.online&&<Button variant="secondary" onClick={()=>setDeviceDialog(true)}>Connect Revit</Button>}</div>}{activeDrawing&&activeDrawing===w.designVersion&&w.planEdit.visible&&<PlanEditPanel drawing={activeDrawing} selected={selectedDesignElement} edit={w.planEdit} redlines={featureEnabled(w.capabilities,'redlines')}/>}<PlanDetails {...w} scope={scope} surface="design" onSelectAlternative={onSelectAlternative}/></>} checks={checksNode}/>,
-            review: <ReviewScreen w={w} scope={scope} version={modes.version} locked={modes.reviewLocked} checks={checksNode} actions={actions}/>,
+            review: <ReviewScreen w={w} scope={scope} version={modes.version} locked={modes.reviewLocked} actions={actions} onSelectAlternative={onSelectAlternative}/>,
             technical: <TechnicalDetails run={scopedRun}/>,
             revit: featureEnabled(w.capabilities, 'revitChecks') && selectedDevice?.online
               ? <RevitPanel key={selectedDevice.id} deviceId={selectedDevice.id} online call={api}

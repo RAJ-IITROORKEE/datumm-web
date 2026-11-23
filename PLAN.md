@@ -14,6 +14,9 @@ Each phase has a packet in `docs/ux/` copied from [PACKET_TEMPLATE.md](docs/ux/P
 
 | ID | Phase | Status | Packet / evidence |
 | --- | --- | --- | --- |
+| Browser plan B | Alternatives and review | Locally verified | [Three candidate findings and isolated revisions](docs/ux/web-first-2d-floor-plan-roadmap-2026-11-21.md#milestone-b--alternatives-and-review) |
+| Browser plan C | Exact-revision CAD delivery | Locally verified on original and edited 3BHK revisions | Milestone D requires an accepted revision and a Revit test document |
+| Browser plan D | Accepted revision to approved Revit build | Local build gate tested offline on 23 Nov; native write and readback not run | Revit 2026 open on a new test document with the DATUMM desktop connected, then owner approval of the exact proposal |
 | P0 | Repository cleanup and safe save | Done 16 Nov | Cleanup record in the handoff; commits `1b90d9c` to `172b4f9` |
 | P1 | Agent rules, design map, READMEs | Done 16 Nov | `76564d3`: AGENTS.md, CLAUDE.md, DESIGN.md |
 | P2 | Plan → build tracking format | Done 16 Nov | [PACKET_TEMPLATE.md](docs/ux/PACKET_TEMPLATE.md), this table, the handoff |
