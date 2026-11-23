@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   checksLine, describeChanges, editBody, editPath, interiorWalls, moveDirectionHint, moveWallEdit, movePreview,
-  acceptAgainNote, editablePlan, openingEdit, parseEditResult, parseMm, refusalMessage, renameEdit, STALE_MESSAGE, successMessage, swapEdit,
+  acceptAgainNote, annotationRoom, editablePlan, openingEdit, parseEditResult, parseMm, refusalMessage, renameEdit, STALE_MESSAGE, successMessage, swapEdit,
 } from '../src/lib/plan-edits.mjs';
 
 const graph = {
@@ -127,4 +127,17 @@ test('only generated schema 3 or 4 plans offer edits; an unlabelled graph is not
   assert.equal(editablePlan({ schemaVersion: 3, provenance: { source: 'reconstructed' } }), false);
   assert.equal(editablePlan({}), true);
   assert.equal(acceptAgainNote(3), 'Version 3 needs to be accepted again.');
+});
+
+test('annotationRoom resolves the exact open agent drawing and refuses other revisions', () => {
+  const fp = (c) => c.repeat(64);
+  const graph = { rooms: [{ key: 'living', rect: [0, 0, 5000, 4000] }] };
+  const drawing = { planId: 'p', version: 2, fingerprint: fp('b'), graph };
+  const note = { planId: 'p', version: 2, fingerprint: fp('b'), roomKey: 'living', anchorMm: { x: 100, y: 100 } };
+  assert.equal(annotationRoom(note, undefined, drawing)?.key, 'living');
+  assert.equal(annotationRoom({ ...note, version: 1, fingerprint: fp('a') }, [], drawing), null);
+  assert.equal(annotationRoom({ ...note, anchorMm: { x: 9000, y: 100 } }, [], drawing), null);
+  assert.equal(annotationRoom({ ...note, roomKey: 'kitchen' }, [], drawing), null);
+  const candidate = { fingerprint: fp('a'), graph: { planId: 'p', version: 1, ...graph } };
+  assert.equal(annotationRoom({ ...note, version: 1, fingerprint: fp('a') }, [candidate], drawing)?.key, 'living');
 });

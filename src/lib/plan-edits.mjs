@@ -139,3 +139,14 @@ export function refusalMessage({ status, message, code } = {}) {
   if (status === 422) return text && !text.startsWith('DATUMM could not complete') ? text : code === UNINTENDED ? UNINTENDED_MESSAGE : 'That edit cannot be applied to this plan.';
   return 'The edit could not be saved. The plan is unchanged.';
 }
+
+/** The room an annotation targets, if its exact drawing is a saved candidate or the open drawing. */
+export function annotationRoom(annotation, candidates = [], drawing = null) {
+  const same = (planId, version, fingerprint) => planId === annotation.planId && version === annotation.version
+    && fingerprint === annotation.fingerprint;
+  const graph = candidates.find((row) => same(row.graph?.planId, row.graph?.version, row.fingerprint))?.graph
+    ?? (drawing && same(drawing.planId, drawing.version, drawing.fingerprint) ? drawing.graph : null);
+  const room = graph?.rooms?.find((row) => row.key === annotation.roomKey);
+  const { x, y } = annotation.anchorMm;
+  return room && x >= room.rect[0] && x <= room.rect[2] && y >= room.rect[1] && y <= room.rect[3] ? room : null;
+}

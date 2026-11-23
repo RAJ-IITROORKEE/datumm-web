@@ -856,9 +856,9 @@ function WorkspacePanels({w, reportSelection, setReportSelection, reportTrigger,
                   alt={`Selected plan version ${designVersion.version}`}
                 />
                 <span>
-                  Alternative{' '}
+                  Concept{' '}
                   {(run?.data.agent_design?.candidates.findIndex((c) => c.planId === designVersion.planId) ?? -1) + 1} ·
-                  version {designVersion.version}
+                  Version {designVersion.version}
                   <small>{planAccepted ? 'Accepted drawing' : 'The displayed drawing will be used'}</small>
                   <small>{designVersion.svg.includes('data-renderer="dimensioned-v1"') ? 'Saved vector room areas include a wall allowance; they are not clear areas.' : 'Saved vector room area basis is not specified.'}</small>
                 </span>

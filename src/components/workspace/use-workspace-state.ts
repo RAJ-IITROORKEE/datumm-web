@@ -28,7 +28,7 @@ import {projectsStatus,type ProjectsStatus} from '@/lib/projects-status.mjs';
 import {stopRequested} from '@/lib/stop-requested.mjs';
 import {featureEnabled,parseCapabilities} from '@/lib/capabilities.mjs';
 import {usePlanEdit} from './use-plan-edit';
-import {editablePlan} from '@/lib/plan-edits.mjs';
+import {annotationRoom,editablePlan} from '@/lib/plan-edits.mjs';
 import {usePromptQueue} from './use-prompt-queue';
 import {queueAllowed} from '@/lib/prompt-queue.mjs';
 import {alternateModel,retryableFailure} from '@/lib/model-retry.mjs';
@@ -462,6 +462,8 @@ const placementContext=placementOwned?savedPlacementContext:null,confirmedPlacem
   if(promptDrafts.current===store&&draftOwner.current.source===key){setDraftSaveStatus(result);if(promptValue.current===text)displayPrompt(store.get(key));}
  };
  const readSelectedTask=(taskId:string,{route='tasks',readBase=currentRun.current?.id===taskId?currentRun.current:null,followUp}:SelectedTaskRead={}):Promise<Run|null>=>{
+  // A remount can briefly run this without an id; never request `runs/undefined`.
+  if(!taskId)return Promise.resolve(null);
   const epoch=recoveryEpoch.current,previous=selectedRead.current;
   if(previous?.taskId===taskId&&previous.epoch===epoch&&previous.promise){
    if(!followUp)return previous.promise;
@@ -903,9 +905,10 @@ const placementContext=placementOwned?savedPlacementContext:null,confirmedPlacem
    if(text.length>12000){setError('This message exceeds 12,000 characters including annotation context. Send a smaller batch; your draft is preserved.');return;}
    for(const {annotation} of references){
     if(!annotation)continue;
-    const candidate=queueData?.design?.candidates.find(row=>row.fingerprint===annotation.fingerprint&&row.graph.planId===annotation.planId&&row.graph.version===annotation.version),room=candidate?.graph.rooms.find(row=>row.key===annotation.roomKey);
+    // Agent plans keep their drawing outside the legacy design record; accept the exact open drawing too.
+    const room=annotationRoom(annotation,queueData?.design?.candidates,activeDrawing);
     if(!annotation.note.trim()){setError(`Add text to Annotation ${annotation.number} or remove it before sending.`);return;}
-    if(!room||annotation.intent==='revise'&&queueData?.design?.reference?.stale||annotation.anchorMm.x<room.rect[0]||annotation.anchorMm.x>room.rect[2]||annotation.anchorMm.y<room.rect[1]||annotation.anchorMm.y>room.rect[3]){setError(`Annotation ${annotation.number} refers to an older or unavailable edit target. Review the current plan and reattach it before editing.`);return;}
+    if(!room||annotation.intent==='revise'&&queueData?.design?.reference?.stale){setError(`Annotation ${annotation.number} refers to an older or unavailable edit target. Review the current plan and reattach it before editing.`);return;}
    }
    if(accountExpired){setError('Your saved workspace is available, but your DATUMM session expired. Refresh your account before submitting new work.');return;}
    if(offlineFixture&&text.trim()!==runtimeConfig?.fixturePrompt){

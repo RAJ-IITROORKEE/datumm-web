@@ -35,3 +35,10 @@ export function parseEditResult(raw: unknown, drawing: Pick<Identity, 'planId' |
 export function acceptAgainNote(version: number): string;
 export function successMessage(result: EditResult, graph?: EditGraph): string;
 export function refusalMessage(failure?: { status?: number; message?: string; code?: string }): string;
+type AnnotationRoom = { key: string; rect: number[] };
+type AnnotationGraph = { planId?: string; version?: number; rooms?: AnnotationRoom[] };
+export function annotationRoom(
+  annotation: Identity & { roomKey: string; anchorMm: { x: number; y: number } },
+  candidates?: { fingerprint: string; graph?: AnnotationGraph }[],
+  drawing?: (Identity & { graph: { rooms?: AnnotationRoom[] } }) | null,
+): AnnotationRoom | null;
